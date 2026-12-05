@@ -1,0 +1,17 @@
+[Unit]
+Description=SiteDoctor Telegram Bot
+After=network.target
+
+[Service]
+Type=simple
+User=matveii
+Group=matveii
+WorkingDirectory=/home/matveii/TG_BOTS/sitedoctor
+ExecStart=/home/matveii/TG_BOTS/sitedoctor/start_service.sh
+Restart=always
+RestartSec=10
+EnvironmentFile=/home/matveii/TG_BOTS/sitedoctor/.env
+Environment=PYTHONPATH=/home/matveii/.local/lib/python3.14/site-packages:/home/matveii/TG_BOTS/sitedoctor
+
+[Install]
+WantedBy=multi-user.target
