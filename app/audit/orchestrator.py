@@ -9,6 +9,7 @@ from app.audit.mobile_checker import MobileChecker
 from app.audit.technical_checker import TechnicalChecker
 from app.audit.vulnerability_monitor import VulnerabilityMonitor
 from app.audit.scoring import ScoringEngine
+from app.ai.summarizer import AISummarizer
 
 
 class AuditOrchestrator:
@@ -29,19 +30,21 @@ class AuditOrchestrator:
                 except Exception:
                     pass
 
-        await notify("🌐 Проверяю HTTP, SEO, производительность, мобильные и технические параметры...")
+        await notify("🌐 Загружаю страницу и проверяю HTTP/TLS...")
+        http_result = await self.http_checker.check(validated_url)
+        prefetched = http_result.pop("_fetched_page", None)
+
+        await notify("🔎 Проверяю SEO, производительность, мобильную версию и технические параметры...")
         (
-            http_result,
             seo_result,
             perf_result,
             mobile_result,
             technical_result,
         ) = await asyncio.gather(
-            self.http_checker.check(validated_url),
-            self.seo_checker.check(validated_url),
-            self.perf_checker.check(validated_url),
-            self.mobile_checker.check(validated_url),
-            self.technical_checker.check(validated_url),
+            self.seo_checker.check(validated_url, prefetched=prefetched),
+            self.perf_checker.check(validated_url, prefetched=prefetched),
+            self.mobile_checker.check(validated_url, prefetched=prefetched),
+            self.technical_checker.check(validated_url, prefetched=prefetched),
         )
         quality_result = seo_result.pop("quality", None)
 
@@ -62,4 +65,9 @@ class AuditOrchestrator:
         }
         scores = ScoringEngine.calculate(results)
         results["scores"] = scores
+
+        ai_summary = await AISummarizer.summarize(results)
+        if ai_summary:
+            results["ai_summary"] = ai_summary
+
         return results

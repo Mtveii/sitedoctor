@@ -1,11 +1,11 @@
 """Mobile adaptation basic checks via HTML inspection."""
-from typing import Dict, Any
-import httpx
+from typing import Dict, Any, Optional
 from bs4 import BeautifulSoup
+from app.audit.http_checker import FetchedPage, safe_fetch
 
 
 class MobileChecker:
-    async def check(self, url: str) -> Dict[str, Any]:
+    async def check(self, url: str, prefetched: Optional[FetchedPage] = None) -> Dict[str, Any]:
         result = {
             "url": url,
             "page_retrieved": False,
@@ -16,23 +16,31 @@ class MobileChecker:
             "errors": [],
         }
         try:
-            async with httpx.AsyncClient(timeout=15, follow_redirects=True, max_redirects=5) as client:
-                r = await client.get(url)
-                result["status_code"] = r.status_code
-                if not r.is_success or "html" not in r.headers.get("content-type", "").lower():
-                    result["errors"].append(f"Usable HTML page unavailable (HTTP {r.status_code})")
-                    return result
-                result["page_retrieved"] = True
-                soup = BeautifulSoup(r.text, "html.parser")
-                vp = soup.find("meta", attrs={"name": "viewport"})
-                if vp and vp.get("content"):
-                    result["viewport_meta"] = True
-                    result["viewport_content"] = vp.get("content")
-                else:
-                    result["errors"].append("Missing viewport meta tag")
-                # Heuristic: huge fixed widths
-                if "width=device-width" not in (result["viewport_content"] or ""):
-                    result["errors"].append("Viewport not set to device-width")
+            if prefetched is not None:
+                status_code = prefetched.status_code
+                headers_lower = {k.lower(): v for k, v in prefetched.headers.items()}
+                text = prefetched.text
+            else:
+                r = await safe_fetch(url, timeout=15.0)
+                status_code = r.status_code
+                headers_lower = {k.lower(): v for k, v in r.headers.items()}
+                text = r.text
+
+            result["status_code"] = status_code
+            if not (200 <= status_code < 300) or "html" not in headers_lower.get("content-type", "").lower():
+                result["errors"].append(f"Usable HTML page unavailable (HTTP {status_code})")
+                return result
+            result["page_retrieved"] = True
+            soup = BeautifulSoup(text, "html.parser")
+            vp = soup.find("meta", attrs={"name": "viewport"})
+            if vp and vp.get("content"):
+                result["viewport_meta"] = True
+                result["viewport_content"] = vp.get("content")
+            else:
+                result["errors"].append("Missing viewport meta tag")
+            # Heuristic: huge fixed widths
+            if "width=device-width" not in (result["viewport_content"] or ""):
+                result["errors"].append("Viewport not set to device-width")
         except Exception as e:
             result["errors"].append(str(e))
         return result

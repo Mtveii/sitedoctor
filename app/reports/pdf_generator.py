@@ -1,24 +1,90 @@
-"""Text report generation (PDF library not installed)."""
-from typing import Any
+"""Text report generation."""
+from typing import Any, Dict
 
 
 class PDFGenerator:
     @staticmethod
+    def build_text(data: Dict[str, Any]) -> str:
+        scores_data = data.get("scores", {}) or {}
+        scores = scores_data.get("scores", {}) or {}
+        http_data = data.get("http", {}) or {}
+        seo_data = data.get("seo", {}) or {}
+        perf_data = data.get("performance", {}) or {}
+        vuln_data = data.get("vulnerabilities", {}) or {}
+        quality = data.get("quality", {}) or {}
+
+        lines = [
+            "=== SiteDoctor Technical Audit Report ===",
+            f"Site: {data.get('url', 'N/A')}",
+            f"Overall score: {scores_data.get('overall_score', 'N/A')}/100",
+            f"Coverage: {scores_data.get('coverage_percent', 0)}% ({scores_data.get('confidence', 'N/A')})",
+            "",
+            "--- Section Scores ---",
+            f"Performance: {scores.get('performance', 'N/A')}/100",
+            f"SEO: {scores.get('seo', 'N/A')}/100",
+            f"Mobile: {scores.get('mobile', 'N/A')}/100",
+            f"Security: {scores.get('security', 'N/A')}/100",
+            f"Technical: {scores.get('technical', 'N/A')}/100",
+            f"Design & A11y: {scores.get('design', 'N/A')}/100",
+            f"Optimization: {scores.get('optimization', 'N/A')}/100",
+            "",
+            "--- HTTP & TLS ---",
+            f"Status: {http_data.get('status_code', 'N/A')}",
+            f"Final URL: {http_data.get('final_url', 'N/A')}",
+            f"HTTPS available: {http_data.get('https_available', 'N/A')}",
+            f"Certificate valid: {http_data.get('certificate_valid', 'N/A')}",
+            f"Certificate days remaining: {http_data.get('certificate_days_remaining', 'N/A')}",
+            "",
+            "--- SEO ---",
+            f"Title ({seo_data.get('title_length', 0)} chars): {seo_data.get('title') or 'N/A'}",
+            f"Meta description ({seo_data.get('meta_description_length', 0)} chars): {seo_data.get('meta_description') or 'N/A'}",
+            f"H1 count: {seo_data.get('h1_count', 0)}",
+            f"Canonical: {seo_data.get('canonical') or 'N/A'}",
+            f"robots.txt present: {seo_data.get('robots_txt_present', 'N/A')}",
+            f"sitemap.xml present: {seo_data.get('sitemap_xml_present', 'N/A')}",
+            f"Images without alt: {seo_data.get('images_without_alt', 0)}",
+        ]
+
+        if perf_data.get("lcp") is not None or perf_data.get("fcp") is not None:
+            lines.extend([
+                "",
+                "--- Performance (PageSpeed Lab) ---",
+                f"FCP: {perf_data.get('fcp', 'N/A')} ms",
+                f"LCP: {perf_data.get('lcp', 'N/A')} ms",
+                f"TBT: {perf_data.get('tbt', 'N/A')} ms",
+                f"CLS: {perf_data.get('cls', 'N/A')}",
+                f"Speed Index: {perf_data.get('speed_index', 'N/A')} ms",
+            ])
+
+        vulns = vuln_data.get("vulnerabilities", []) or []
+        warnings = vuln_data.get("warnings", []) or []
+        if vulns or warnings:
+            lines.extend(["", "--- Security Findings ---"])
+            for v in vulns:
+                lines.append(f"[CRITICAL] {v}")
+            for w in warnings:
+                lines.append(f"[WARNING] {w}")
+
+        ai_summary = data.get("ai_summary")
+        if ai_summary:
+            lines.extend(["", "--- AI Summary ---", str(ai_summary)])
+
+        if quality:
+            design_findings = (quality.get("design", {}) or {}).get("findings", []) or []
+            opt_findings = (quality.get("optimization", {}) or {}).get("findings", []) or []
+            if design_findings or opt_findings:
+                lines.extend(["", "--- Quality & Optimization Findings ---"])
+                for item in design_findings + opt_findings:
+                    lines.append(f"- {item}")
+
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
     def generate_report(data: dict, output_path: str) -> bool:
         try:
-            scores = data.get("scores", {}) or {}
-            lines = [
-                "SiteDoctor Report",
-                f"Site: {data.get('url', 'N/A')}",
-                f"Overall score: {scores.get('overall_score', 'N/A')}/100",
-                f"Performance: {scores.get('scores', {}).get('performance', 'N/A')}/100",
-                f"SEO: {scores.get('scores', {}).get('seo', 'N/A')}/100",
-                f"Mobile: {scores.get('scores', {}).get('mobile', 'N/A')}/100",
-                f"Security: {scores.get('scores', {}).get('security', 'N/A')}/100",
-                f"Technical: {scores.get('scores', {}).get('technical', 'N/A')}/100",
-            ]
+            content = PDFGenerator.build_text(data)
             with open(output_path, "w", encoding="utf-8") as f:
-                f.write("\n".join(lines) + "\n")
+                f.write(content)
             return True
         except Exception:
             return False

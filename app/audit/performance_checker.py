@@ -1,14 +1,15 @@
 """PageSpeed scoring and observed document response metrics."""
 import os
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 import httpx
+from app.audit.http_checker import FetchedPage, safe_fetch
 
 
 class PerformanceChecker:
     def __init__(self, api_key: str = None):
         self.api_key = api_key or os.getenv("LIGHTHOUSE_API_KEY")
 
-    async def check(self, url: str) -> Dict[str, Any]:
+    async def check(self, url: str, prefetched: Optional[FetchedPage] = None) -> Dict[str, Any]:
         result = {
             "url": url,
             "performance_score": None,
@@ -22,12 +23,13 @@ class PerformanceChecker:
             "errors": [],
         }
         try:
-            async with httpx.AsyncClient(
-                timeout=30, follow_redirects=True, max_redirects=5
-            ) as client:
-                r = await client.get(url)
+            if prefetched is not None:
+                result["document_bytes"] = prefetched.content_length
+                result["redirect_count"] = max(0, len(prefetched.redirect_chain) - 1)
+            else:
+                r = await safe_fetch(url, timeout=30.0)
                 result["document_bytes"] = len(r.content)
-                result["redirect_count"] = len(r.history)
+                result["redirect_count"] = len(getattr(r, "_history_urls", []))
         except Exception as e:
             result["errors"].append(str(e))
 

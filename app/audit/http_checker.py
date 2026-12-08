@@ -1,8 +1,10 @@
 """HTTP availability and basic response checks."""
-import httpx
+import datetime
 import ssl
-from urllib.parse import urlparse
-from typing import Dict, Any, List
+from dataclasses import dataclass
+from typing import Dict, Any, List, Optional
+from urllib.parse import urlparse, urljoin
+import httpx
 from app.core.security import SecurityValidator
 
 MAX_CONTENT_BYTES = 2 * 1024 * 1024
@@ -12,30 +14,55 @@ class HTTPCheckerError(Exception):
     pass
 
 
+@dataclass
+class FetchedPage:
+    url: str
+    final_url: str
+    status_code: int
+    headers: Dict[str, str]
+    text: str
+    content_length: int
+    elapsed_ms: float
+    redirect_chain: List[str]
+
+
+async def safe_fetch(
+    url: str,
+    timeout: float = 15.0,
+    max_redirects: int = 5,
+) -> httpx.Response:
+    """Fetch a URL while validating every redirect hop against SSRF rules."""
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout),
+        follow_redirects=False,
+        verify=True,
+    ) as client:
+        current = url
+        history: List[str] = []
+        for _ in range(max_redirects):
+            SecurityValidator.validate_redirect_target(url, current, len(history))
+            r = await client.get(current)
+            if r.status_code in (301, 302, 303, 307, 308):
+                loc = r.headers.get("location")
+                if not loc:
+                    r._history_urls = history  # type: ignore[attr-defined]
+                    return r
+                nxt = urljoin(str(r.url), loc)
+                SecurityValidator.validate_redirect_target(url, nxt, len(history) + 1)
+                history.append(str(r.url))
+                current = nxt
+                continue
+            r._history_urls = history  # type: ignore[attr-defined]
+            return r
+        raise HTTPCheckerError("Too many redirects")
+
+
 class HTTPChecker:
     def __init__(self, timeout: float = 15.0):
         self.timeout = timeout
 
     async def _request(self, url: str) -> httpx.Response:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout), follow_redirects=False, verify=True) as client:
-            current = url
-            history: List[str] = []
-            for _ in range(5):
-                SecurityValidator.validate_redirect_target(url, current, len(history))
-                r = await client.get(current)
-                if r.status_code in (301, 302, 303, 307, 308):
-                    loc = r.headers.get("location")
-                    if not loc:
-                        return r
-                    from urllib.parse import urljoin
-                    nxt = urljoin(str(r.url), loc)
-                    SecurityValidator.validate_redirect_target(url, nxt, len(history) + 1)
-                    history.append(str(r.url))
-                    current = nxt
-                    continue
-                r._history_urls = history  # type: ignore[attr-defined]
-                return r
-            raise HTTPCheckerError("Too many redirects")
+        return await safe_fetch(url, timeout=self.timeout)
 
     async def check(self, url: str) -> Dict[str, Any]:
         result = {
@@ -72,9 +99,21 @@ class HTTPChecker:
             result["response_time_ms"] = r.elapsed.total_seconds() * 1000
             result["headers"] = dict(r.headers)
 
-            if len(r.content) > MAX_CONTENT_BYTES:
+            content_len = len(r.content)
+            if content_len > MAX_CONTENT_BYTES:
                 result["errors"].append(
-                    f"Response exceeds the analysis size threshold ({len(r.content)} bytes)"
+                    f"Response exceeds the analysis size threshold ({content_len} bytes)"
+                )
+            else:
+                result["_fetched_page"] = FetchedPage(
+                    url=url,
+                    final_url=str(r.url),
+                    status_code=r.status_code,
+                    headers=dict(r.headers),
+                    text=r.text,
+                    content_length=content_len,
+                    elapsed_ms=result["response_time_ms"],
+                    redirect_chain=result["redirect_chain"],
                 )
             # TLS info
             final_parsed = urlparse(str(r.url))

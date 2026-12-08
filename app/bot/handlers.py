@@ -2,18 +2,316 @@ import asyncio
 import html
 import logging
 import time
+from urllib.parse import urlparse
 from aiogram import Router, F
-from aiogram.types import Message
+from aiogram.types import Message, BufferedInputFile
 from aiogram.filters import Command
 from app.bot.keyboards import MAIN_MENU, AUDIT_KEYBOARD
 from app.audit.url_validator import URLValidator
 from app.audit.orchestrator import AuditOrchestrator
+from app.services.audit_service import AuditService
+from app.services.report_service import ReportService
 
 logger = logging.getLogger(__name__)
 router = Router()
 
 _COOLDOWN_SECONDS = 20
+_TELEGRAM_MAX_LEN = 4000
 _last_audit: dict[int, float] = {}
+_active_tasks: dict[int, asyncio.Task] = {}
+
+
+async def _send_html_chunks(message: Message, text: str, reply_markup=None) -> None:
+    if len(text) <= _TELEGRAM_MAX_LEN:
+        await message.answer(text, reply_markup=reply_markup, parse_mode="HTML")
+        return
+
+    chunks = []
+    current = ""
+    for line in text.splitlines(keepends=True):
+        if len(current) + len(line) > _TELEGRAM_MAX_LEN:
+            if current:
+                chunks.append(current)
+                current = ""
+            while len(line) > _TELEGRAM_MAX_LEN:
+                chunks.append(line[:_TELEGRAM_MAX_LEN])
+                line = line[_TELEGRAM_MAX_LEN:]
+        current += line
+    if current:
+        chunks.append(current)
+
+    for idx, chunk in enumerate(chunks):
+        markup = reply_markup if idx == len(chunks) - 1 else None
+        await message.answer(chunk, reply_markup=markup, parse_mode="HTML")
+
+
+def _format_summary_report(validated: str, result: dict) -> str:
+    safe_url = html.escape(validated)
+    score_data = result.get("scores", {})
+    scores = score_data.get("scores", {})
+    overall = score_data.get("overall_score")
+    overall_text = f"{overall:.1f}" if isinstance(overall, (int, float)) else "Недостаточно данных"
+    overall_suffix = "/100" if isinstance(overall, (int, float)) else ""
+    confidence_labels = {
+        "high": "высокая",
+        "medium": "средняя",
+        "low": "низкая",
+    }
+    confidence = confidence_labels.get(score_data.get("confidence"), "не определена")
+    score_labels = {
+        "performance": "производительность",
+        "seo": "SEO",
+        "mobile": "мобильная версия",
+        "security": "безопасность",
+        "technical": "техническое качество",
+        "design": "дизайн и доступность",
+        "optimization": "оптимизация",
+    }
+    unscored = [
+        score_labels.get(name, name)
+        for name in score_data.get("unscored_sections", [])
+    ]
+    unscored_text = f"\nНе оценено: {', '.join(unscored)}." if unscored else ""
+
+    def display_score(name: str) -> str:
+        value = scores.get(name)
+        return f"{value}/100" if isinstance(value, (int, float)) else "недостаточно данных"
+
+    http_data = result.get("http", {})
+    seo_data = result.get("seo", {})
+    findings = []
+    if http_data.get("status_code") is None:
+        findings.append("❌ Сайт не отвечает или недоступен.")
+    else:
+        findings.append(f"✅ Сайт отвечает (HTTP {http_data['status_code']}).")
+    if http_data.get("https_available") is False:
+        findings.append("⚠️ HTTPS не удалось подтвердить.")
+    else:
+        findings.append("✅ HTTPS доступен.")
+
+    robots_ok = seo_data.get("robots_txt_present")
+    sitemap_ok = seo_data.get("sitemap_xml_present")
+    if robots_ok is not None or sitemap_ok is not None:
+        r_label = "есть" if robots_ok else "нет"
+        s_label = "есть" if sitemap_ok else "нет"
+        findings.append(f"📄 robots.txt: {r_label}; sitemap.xml: {s_label}.")
+
+    vuln = result.get("vulnerabilities", {})
+    vuln_text = []
+    if vuln.get("vulnerabilities"):
+        vuln_text.append("🔴 Подтверждённые проблемы:")
+        for v in vuln.get("vulnerabilities", [])[:3]:
+            vuln_text.append(f"  • {html.escape(str(v))}")
+    if vuln.get("warnings"):
+        vuln_text.append("🟠 Предупреждения:")
+        for warning in vuln.get("warnings", [])[:3]:
+            vuln_text.append(f"  • {html.escape(str(warning))}")
+    if vuln.get("leaks"):
+        vuln_text.append("ℹ️ Информация о заголовках сервера:")
+        for l in vuln.get("leaks", [])[:2]:
+            vuln_text.append(f"  • {html.escape(str(l))}")
+    if not vuln_text:
+        vuln_text.append("Отмеченных проблем в проверенных пунктах нет.")
+
+    quality = result.get("quality") or {}
+    design = quality.get("design", {})
+    optimization = quality.get("optimization", {})
+    content_signals = quality.get("content_signals", {}).get("signals", [])
+    signal_labels = {
+        "llm_artifact": "фраза-шаблон ответа ИИ",
+        "placeholder_copy": "текст-заполнитель",
+        "repeated_copy": "повторяющиеся текстовые блоки",
+        "generic_marketing_phrases": "много общих рекламных фраз",
+    }
+    if content_signals:
+        copy_text = "Возможные шаблонные сигналы: " + ", ".join(
+            f"{signal_labels.get(item.get('type'), 'текстовый сигнал')} "
+            f"({item.get('count', 0)})"
+            for item in content_signals[:3]
+        )
+    else:
+        copy_text = (
+            "Явных шаблонных сигналов в HTML не найдено."
+            if quality.get("content_signals") is not None
+            else "Проверка шаблонного текста не выполнена."
+        )
+
+    animation = design.get("animation", {})
+    if not quality:
+        animation_text = "Проверка CSS-анимаций не выполнена."
+    elif animation.get("css_scan_complete"):
+        if animation.get("declarations", 0):
+            reduced_motion = "найдено" if animation.get("reduced_motion_found") else "не найдено"
+            animation_text = (
+                f"CSS: {animation.get('declarations', 0)} animation-правил, "
+                f"{animation.get('keyframes', 0)} keyframes; "
+                f"prefers-reduced-motion: {reduced_motion}."
+            )
+        elif animation.get("keyframes", 0):
+            animation_text = (
+                f"В CSS определено {animation.get('keyframes')} keyframes, "
+                "но animation/transition-деклараций не найдено."
+            )
+        else:
+            animation_text = (
+                "В проверенном CSS анимаций не найдено; их отсутствие не считается проблемой."
+            )
+    else:
+        animation_text = (
+            "Проверка CSS-анимаций частичная: "
+            "не удалось проверить CSS-файлов/импортов: "
+            f"{animation.get('css_sources_unscanned', 0)}."
+        )
+
+    leak_scan = quality.get("data_leaks", {})
+    leak_findings = leak_scan.get("findings", [])
+    if leak_findings:
+        leak_labels = {
+            "private_key": "приватный ключ",
+            "aws_access_key": "ключ AWS",
+            "github_token": "токен GitHub",
+            "slack_token": "токен Slack",
+            "gitlab_token": "токен GitLab",
+            "stripe_live_key": "секретный ключ Stripe",
+            "google_api_key": "ключ Google API",
+            "jwt_like_token": "похожий на JWT токен",
+            "bearer_token": "Bearer-токен",
+            "database_connection_string": "строка подключения к БД",
+            "generic_secret_assignment": "возможный секрет в присваивании",
+            "password_value_in_html": "значение password в HTML",
+            "sensitive_html_comment": "чувствительный HTML-комментарий",
+        }
+        leak_text = "Возможные секреты в HTML (значения скрыты): " + ", ".join(
+            leak_labels.get(item.get("type"), "неизвестный шаблон")
+            for item in leak_findings[:3]
+        )
+    elif leak_scan.get("scan_complete"):
+        leak_text = "Совпадений с шаблонами секретов в HTML не найдено."
+    else:
+        leak_text = "Проверка HTML на секреты не завершена."
+
+    quality_findings = (
+        design.get("findings", [])[:2]
+        + optimization.get("findings", [])[:2]
+    )
+    quality_findings_text = (
+        "\n".join(f"• {html.escape(item)}" for item in quality_findings)
+        if quality_findings
+        else (
+            "Явных проблем в статических проверках не найдено."
+            if quality
+            else "Статические проверки не выполнены."
+        )
+    )
+    performance = result.get("performance", {})
+    vitals = []
+    for key, label in (("lcp", "LCP"), ("tbt", "TBT")):
+        if isinstance(performance.get(key), (int, float)):
+            vitals.append(f"{label} {performance[key]} мс")
+    if isinstance(performance.get("cls"), (int, float)):
+        vitals.append(f"CLS {performance['cls']:.3f}")
+    vitals_text = (
+        "PageSpeed Lab: " + ", ".join(vitals) + "."
+        if vitals
+        else "Метрики PageSpeed Lab не получены."
+    )
+
+    ai_block = ""
+    if result.get("ai_summary"):
+        ai_block = f"\n\n🤖 <b>Рекомендации ИИ:</b>\n{html.escape(str(result['ai_summary']))}"
+
+    return (
+        f"🩺 <b>SiteDoctor — отчёт</b>\n\n"
+        f"Сайт: <code>{safe_url}</code>\n"
+        f"Общий результат: <b>{overall_text}{overall_suffix}</b>\n"
+        f"Покрытие проверок: <b>{score_data.get('coverage_percent', 0)}%</b>; "
+        f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n\n"
+        f"⚡ Производительность: {display_score('performance')}\n"
+        f"📱 Мобильная версия: {display_score('mobile')}\n"
+        f"🔎 SEO: {display_score('seo')}\n"
+        f"🔒 Безопасность: {display_score('security')}\n"
+        f"🛠 Техническое качество: {display_score('technical')}\n"
+        f"🎨 Дизайн и доступность: {display_score('design')}\n"
+        f"⚙️ Оптимизация: {display_score('optimization')}\n\n"
+        f"📈 {html.escape(vitals_text)}\n"
+        f"🔍 Основные замечания:\n" + "\n".join(findings[:5]) + "\n\n"
+        "🛡 Проверенные риски:\n" + "\n".join(vuln_text) + "\n\n"
+        f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
+        f"🎞 Анимации: {html.escape(animation_text)}\n"
+        f"🔐 Утечки данных: {html.escape(leak_text)}\n"
+        f"🎨 Дизайн/оптимизация:\n{quality_findings_text}"
+        f"{ai_block}\n\n"
+        "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
+        "мобильная адаптация оценивается по viewport, "
+        "а не по браузерному рендерингу. Это пассивная проверка, не полный "
+        "пентест; HTML-скан не проверяет внешние JavaScript-бандлы."
+    )
+
+
+async def _run_and_send_audit(message: Message, validated: str) -> None:
+    user_id = message.from_user.id
+    now = time.monotonic()
+    last = _last_audit.get(user_id, 0)
+    if now - last < _COOLDOWN_SECONDS:
+        remaining = int(_COOLDOWN_SECONDS - (now - last))
+        await message.answer(f"⏳ Подождите {remaining} сек. перед следующей проверкой.", reply_markup=MAIN_MENU)
+        return
+    if user_id in _active_tasks and not _active_tasks[user_id].done():
+        await message.answer("⏳ Предыдущая проверка ещё выполняется. Отправьте /cancel для отмены.", reply_markup=MAIN_MENU)
+        return
+
+    _last_audit[user_id] = now
+    safe_url = html.escape(validated)
+    status = await message.answer(
+        f"🔍 Начинаю проверку <b>{safe_url}</b>...\n"
+        "Обычно это занимает до минуты; замер PageSpeed может длиться дольше.",
+        parse_mode="HTML",
+    )
+
+    async def progress(stage: str):
+        try:
+            await status.edit_text(f"{stage}\nСайт: <code>{safe_url}</code>", parse_mode="HTML")
+        except Exception:
+            pass
+
+    orchestrator = AuditOrchestrator()
+    task = asyncio.create_task(
+        asyncio.wait_for(orchestrator.run(validated, user_id, progress=progress), timeout=120)
+    )
+    _active_tasks[user_id] = task
+
+    try:
+        result = await task
+        try:
+            await status.edit_text(f"✅ Проверка завершена.\nСайт: <code>{safe_url}</code>", parse_mode="HTML")
+        except Exception:
+            pass
+
+        try:
+            await AuditService.save_audit(
+                telegram_id=user_id,
+                url=validated,
+                result=result,
+                username=message.from_user.username,
+            )
+        except Exception as db_err:
+            logger.warning("Failed to save audit for %s: %s", user_id, db_err)
+
+        text = _format_summary_report(validated, result)
+        await _send_html_chunks(message, text, reply_markup=AUDIT_KEYBOARD)
+    except asyncio.CancelledError:
+        try:
+            await status.edit_text(f"🛑 Проверка отменена.\nСайт: <code>{safe_url}</code>", parse_mode="HTML")
+        except Exception:
+            pass
+    except asyncio.TimeoutError:
+        await message.answer("⏱ Проверка заняла слишком много времени. Попробуйте повторить позже.", reply_markup=MAIN_MENU)
+    except Exception as e:
+        logger.exception("Audit failed for %s: %s", validated, e)
+        await message.answer("❌ Ошибка при проверке. Попробуйте /cancel и начните заново.", reply_markup=MAIN_MENU)
+    finally:
+        if _active_tasks.get(user_id) is task:
+            _active_tasks.pop(user_id, None)
 
 
 @router.message(Command("start"))
@@ -23,7 +321,7 @@ async def cmd_start(message: Message):
         "Отправь ссылку на сайт, и я проверю:\n"
         "• Скорость загрузки\n"
         "• Мобильную версию\n"
-        "• SEO и метаданные\n"
+        "• SEO, метаданные, robots.txt и sitemap.xml\n"
         "• HTTPS и безопасность\n"
         "• Доступность, дизайн и оптимизация\n"
         "• Признаки шаблонного текста и утечки секретов\n\n"
@@ -51,260 +349,162 @@ async def receive_url(message: Message):
         await message.answer("❌ Некорректный или небезопасный URL.\nПопробуйте другой адрес.", reply_markup=MAIN_MENU)
         logger.warning("Invalid URL from %s: %s", message.from_user.id, e)
         return
-
-    now = time.monotonic()
-    last = _last_audit.get(message.from_user.id, 0)
-    if now - last < _COOLDOWN_SECONDS:
-        remaining = int(_COOLDOWN_SECONDS - (now - last))
-        await message.answer(f"⏳ Подождите {remaining} сек. перед следующей проверкой.", reply_markup=MAIN_MENU)
-        return
-    _last_audit[message.from_user.id] = now
-
-    safe_url = html.escape(validated)
-    status = await message.answer(
-        f"🔍 Начинаю проверку <b>{safe_url}</b>...\n"
-        "Обычно это занимает до минуты; замер PageSpeed может длиться дольше.",
-        parse_mode="HTML",
-    )
-
-    async def progress(stage: str):
-        try:
-            await status.edit_text(f"{stage}\nСайт: <code>{safe_url}</code>", parse_mode="HTML")
-        except Exception:
-            pass
-
-    orchestrator = AuditOrchestrator()
-    try:
-        result = await asyncio.wait_for(
-            orchestrator.run(validated, message.from_user.id, progress=progress),
-            timeout=120,
-        )
-        try:
-            await status.edit_text(f"✅ Проверка завершена.\nСайт: <code>{safe_url}</code>", parse_mode="HTML")
-        except Exception:
-            pass
-        score_data = result.get("scores", {})
-        scores = score_data.get("scores", {})
-        overall = score_data.get("overall_score")
-        overall_text = f"{overall:.1f}" if isinstance(overall, (int, float)) else "Недостаточно данных"
-        overall_suffix = "/100" if isinstance(overall, (int, float)) else ""
-        confidence_labels = {
-            "high": "высокая",
-            "medium": "средняя",
-            "low": "низкая",
-        }
-        confidence = confidence_labels.get(score_data.get("confidence"), "не определена")
-        score_labels = {
-            "performance": "производительность",
-            "seo": "SEO",
-            "mobile": "мобильная версия",
-            "security": "безопасность",
-            "technical": "техническое качество",
-            "design": "дизайн и доступность",
-            "optimization": "оптимизация",
-        }
-        unscored = [
-            score_labels.get(name, name)
-            for name in score_data.get("unscored_sections", [])
-        ]
-        unscored_text = f"\nНе оценено: {', '.join(unscored)}." if unscored else ""
-
-        def display_score(name: str) -> str:
-            value = scores.get(name)
-            return f"{value}/100" if isinstance(value, (int, float)) else "недостаточно данных"
-
-        findings = []
-        if result.get("http", {}).get("status_code") is None:
-            findings.append("❌ Сайт не отвечает или недоступен.")
-        else:
-            findings.append(f"✅ Сайт отвечает (HTTP {result['http']['status_code']}).")
-        if result.get("http", {}).get("https_available") is False:
-            findings.append("⚠️ HTTPS не удалось подтвердить.")
-        else:
-            findings.append("✅ HTTPS доступен.")
-
-        vuln = result.get("vulnerabilities", {})
-        vuln_text = []
-        if vuln.get("vulnerabilities"):
-            vuln_text.append("🔴 Подтверждённые проблемы:")
-            for v in vuln.get("vulnerabilities", [])[:3]:
-                vuln_text.append(f"  • {html.escape(str(v))}")
-        if vuln.get("warnings"):
-            vuln_text.append("🟠 Предупреждения:")
-            for warning in vuln.get("warnings", [])[:3]:
-                vuln_text.append(f"  • {html.escape(str(warning))}")
-        if vuln.get("leaks"):
-            vuln_text.append("ℹ️ Информация о заголовках сервера:")
-            for l in vuln.get("leaks", [])[:2]:
-                vuln_text.append(f"  • {html.escape(str(l))}")
-        if not vuln_text:
-            vuln_text.append("Отмеченных проблем в проверенных пунктах нет.")
-
-        quality = result.get("quality") or {}
-        design = quality.get("design", {})
-        optimization = quality.get("optimization", {})
-        content_signals = quality.get("content_signals", {}).get("signals", [])
-        signal_labels = {
-            "llm_artifact": "фраза-шаблон ответа ИИ",
-            "placeholder_copy": "текст-заполнитель",
-            "repeated_copy": "повторяющиеся текстовые блоки",
-            "generic_marketing_phrases": "много общих рекламных фраз",
-        }
-        if content_signals:
-            copy_text = "Возможные шаблонные сигналы: " + ", ".join(
-                f"{signal_labels.get(item.get('type'), 'текстовый сигнал')} "
-                f"({item.get('count', 0)})"
-                for item in content_signals[:3]
-            )
-        else:
-            copy_text = (
-                "Явных шаблонных сигналов в HTML не найдено."
-                if quality.get("content_signals") is not None
-                else "Проверка шаблонного текста не выполнена."
-            )
-
-        animation = design.get("animation", {})
-        if not quality:
-            animation_text = "Проверка CSS-анимаций не выполнена."
-        elif animation.get("css_scan_complete"):
-            if animation.get("declarations", 0):
-                reduced_motion = (
-                    "найдено"
-                    if animation.get("reduced_motion_found")
-                    else "не найдено"
-                )
-                animation_text = (
-                    f"CSS: {animation.get('declarations', 0)} animation-правил, "
-                    f"{animation.get('keyframes', 0)} keyframes; "
-                    f"prefers-reduced-motion: {reduced_motion}."
-                )
-            elif animation.get("keyframes", 0):
-                animation_text = (
-                    f"В CSS определено {animation.get('keyframes')} keyframes, "
-                    "но animation/transition-деклараций не найдено."
-                )
-            else:
-                animation_text = (
-                    "В проверенном CSS анимаций не найдено; их отсутствие не считается проблемой."
-                )
-        else:
-            animation_text = (
-                "Проверка CSS-анимаций частичная: "
-                "не удалось проверить CSS-файлов/импортов: "
-                f"{animation.get('css_sources_unscanned', 0)}."
-            )
-
-        leak_scan = quality.get("data_leaks", {})
-        leak_findings = leak_scan.get("findings", [])
-        if leak_findings:
-            leak_labels = {
-                "private_key": "приватный ключ",
-                "aws_access_key": "ключ AWS",
-                "github_token": "токен GitHub",
-                "slack_token": "токен Slack",
-                "gitlab_token": "токен GitLab",
-                "stripe_live_key": "секретный ключ Stripe",
-                "google_api_key": "ключ Google API",
-                "jwt_like_token": "похожий на JWT токен",
-                "bearer_token": "Bearer-токен",
-                "database_connection_string": "строка подключения к БД",
-                "generic_secret_assignment": "возможный секрет в присваивании",
-                "password_value_in_html": "значение password в HTML",
-                "sensitive_html_comment": "чувствительный HTML-комментарий",
-            }
-            leak_text = "Возможные секреты в HTML (значения скрыты): " + ", ".join(
-                leak_labels.get(item.get("type"), "неизвестный шаблон")
-                for item in leak_findings[:3]
-            )
-        elif leak_scan.get("scan_complete"):
-            leak_text = "Совпадений с шаблонами секретов в HTML не найдено."
-        else:
-            leak_text = "Проверка HTML на секреты не завершена."
-
-        quality_findings = (
-            design.get("findings", [])[:2]
-            + optimization.get("findings", [])[:2]
-        )
-        quality_findings_text = (
-            "\n".join(f"• {html.escape(item)}" for item in quality_findings)
-            if quality_findings
-            else (
-                "Явных проблем в статических проверках не найдено."
-                if quality
-                else "Статические проверки не выполнены."
-            )
-        )
-        performance = result.get("performance", {})
-        vitals = []
-        for key, label in (("lcp", "LCP"), ("tbt", "TBT")):
-            if isinstance(performance.get(key), (int, float)):
-                vitals.append(f"{label} {performance[key]} мс")
-        if isinstance(performance.get("cls"), (int, float)):
-            vitals.append(f"CLS {performance['cls']:.3f}")
-        vitals_text = (
-            "PageSpeed Lab: " + ", ".join(vitals) + "."
-            if vitals
-            else "Метрики PageSpeed Lab не получены."
-        )
-
-        text = (
-            f"🩺 <b>SiteDoctor — отчёт</b>\n\n"
-            f"Сайт: <code>{safe_url}</code>\n"
-            f"Общий результат: <b>{overall_text}{overall_suffix}</b>\n"
-            f"Покрытие проверок: <b>{score_data.get('coverage_percent', 0)}%</b>; "
-            f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n\n"
-            f"⚡ Производительность: {display_score('performance')}\n"
-            f"📱 Мобильная версия: {display_score('mobile')}\n"
-            f"🔎 SEO: {display_score('seo')}\n"
-            f"🔒 Безопасность: {display_score('security')}\n"
-            f"🛠 Техническое качество: {display_score('technical')}\n\n"
-            f"🎨 Дизайн и доступность: {display_score('design')}\n"
-            f"⚙️ Оптимизация: {display_score('optimization')}\n\n"
-            f"📈 {html.escape(vitals_text)}\n"
-            f"🔍 Основные замечания:\n" + "\n".join(findings[:5]) + "\n\n"
-            "🛡 Проверенные риски:\n" + "\n".join(vuln_text) + "\n\n"
-            f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
-            f"🎞 Анимации: {html.escape(animation_text)}\n"
-            f"🔐 Утечки данных: {html.escape(leak_text)}\n"
-            f"🎨 Дизайн/оптимизация:\n{quality_findings_text}\n\n"
-            "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
-            "мобильная адаптация оценивается по viewport, "
-            "а не по браузерному рендерингу. Это пассивная проверка, не полный "
-            "пентест; HTML-скан не проверяет внешние JavaScript-бандлы. "
-            "Производительность оценивается PageSpeed только при настроенном API. "
-            "Полнота не является статистической гарантией точности."
-        )
-        await message.answer(text, reply_markup=AUDIT_KEYBOARD, parse_mode="HTML")
-    except asyncio.TimeoutError:
-        await message.answer("⏱ Проверка заняла слишком много времени. Попробуйте повторить позже.", reply_markup=MAIN_MENU)
-    except Exception as e:
-        logger.exception("Audit failed for %s: %s", validated, e)
-        await message.answer("❌ Ошибка при проверке. Попробуйте /cancel и начните заново.", reply_markup=MAIN_MENU)
+    await _run_and_send_audit(message, validated)
 
 
 @router.message(F.text == "📊 Мои отчёты")
 @router.message(Command("report"))
 async def cmd_report(message: Message):
-    await message.answer("📊 История отчётов пока не сохраняется. Запустите новый аудит командой /audit.", reply_markup=MAIN_MENU)
+    latest = await AuditService.get_latest_for_user(message.from_user.id)
+    if not latest or not latest.get("result"):
+        await message.answer(
+            "📊 Сохранённых отчётов пока нет. Отправьте ссылку на сайт или нажмите «🔍 Проверить сайт».",
+            reply_markup=MAIN_MENU,
+        )
+        return
+    text = _format_summary_report(latest["url"], latest["result"])
+    await _send_html_chunks(message, text, reply_markup=AUDIT_KEYBOARD)
 
 
 @router.message(F.text == "📜 История")
 @router.message(Command("history"))
 async def cmd_history(message: Message):
-    await message.answer("📜 История проверок пока не сохраняется. Запустите новый аудит командой /audit.", reply_markup=MAIN_MENU)
+    items = await AuditService.get_history_for_user(message.from_user.id, limit=10)
+    if not items:
+        await message.answer(
+            "📜 История проверок пока пуста. Запустите первый аудит командой /audit.",
+            reply_markup=MAIN_MENU,
+        )
+        return
+
+    lines = ["📜 <b>Последние проверки:</b>\n"]
+    for idx, item in enumerate(items, 1):
+        score = f"{item['overall_score']:.1f}/100" if isinstance(item.get("overall_score"), (int, float)) else "н/д"
+        dt = item["completed_at"].strftime("%d.%m %H:%M") if item.get("completed_at") else "—"
+        lines.append(f"{idx}. <code>{html.escape(item['url'])}</code> — <b>{score}</b> ({dt})")
+    await message.answer("\n".join(lines), reply_markup=MAIN_MENU, parse_mode="HTML")
 
 
-@router.message(F.text == "📈 Тарифы")
-@router.message(Command("plan"))
-async def cmd_plan(message: Message):
-    await message.answer(
-        "📈 <b>Тарифы SiteDoctor</b>\n\n"
-        "<b>Free</b>: базовые проверки, ограничение по страницам\n"
-        "<b>Pro (9–19 €)</b>: расширенные отчёты, PDF, история, сравнение\n"
-        "<b>Agency (39–99 €)</b>: несколько проектов, брендинг, клиентские PDF\n\n"
-        "Для активации тарифа обратитесь к администратору.",
-        parse_mode="HTML"
-    )
+@router.message(F.text == "⚖️ Сравнить")
+@router.message(Command("compare"))
+async def cmd_compare(message: Message):
+    pair = await AuditService.get_last_two_for_compare(message.from_user.id)
+    if not pair:
+        await message.answer(
+            "⚖️ Для сравнения нужно минимум два завершённых аудита.",
+            reply_markup=MAIN_MENU,
+        )
+        return
+
+    prev, curr = pair
+    prev_scores = (prev.get("result") or {}).get("scores", {}) or {}
+    curr_scores = (curr.get("result") or {}).get("scores", {}) or {}
+
+    def fmt_delta(a, b) -> str:
+        if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+            return "н/д"
+        diff = round(b - a, 1)
+        sign = "+" if diff > 0 else ""
+        return f"{a} → {b} ({sign}{diff})"
+
+    labels = {
+        "performance": "⚡ Производительность",
+        "seo": "🔎 SEO",
+        "mobile": "📱 Мобильная версия",
+        "security": "🔒 Безопасность",
+        "technical": "🛠 Техническое качество",
+        "design": "🎨 Дизайн и доступность",
+        "optimization": "⚙️ Оптимизация",
+    }
+    lines = [
+        "⚖️ <b>Сравнение аудитов</b>\n",
+        f"Предыдущий: <code>{html.escape(prev['url'])}</code>",
+        f"Текущий: <code>{html.escape(curr['url'])}</code>",
+        f"Общий балл: <b>{fmt_delta(prev_scores.get('overall_score'), curr_scores.get('overall_score'))}</b>\n",
+    ]
+    p_sec = prev_scores.get("scores", {}) or {}
+    c_sec = curr_scores.get("scores", {}) or {}
+    for key, title in labels.items():
+        lines.append(f"{title}: {fmt_delta(p_sec.get(key), c_sec.get(key))}")
+    await message.answer("\n".join(lines), reply_markup=MAIN_MENU, parse_mode="HTML")
+
+
+@router.message(F.text == "🔄 Повторить аудит")
+async def btn_repeat_audit(message: Message):
+    latest = await AuditService.get_latest_for_user(message.from_user.id)
+    if not latest:
+        await message.answer("Нет предыдущего аудита для повтора. Отправьте URL сайта.", reply_markup=MAIN_MENU)
+        return
+    await _run_and_send_audit(message, latest["url"])
+
+
+@router.message(F.text == "📥 Скачать отчёт")
+async def btn_download_report(message: Message):
+    latest = await AuditService.get_latest_for_user(message.from_user.id)
+    if not latest or not latest.get("result"):
+        await message.answer("Нет сохранённого отчёта для скачивания.", reply_markup=MAIN_MENU)
+        return
+    report_text = ReportService.build_text_report(latest["result"])
+    host = urlparse(latest["url"]).hostname or "site"
+    filename = f"sitedoctor_{host}.txt"
+    doc = BufferedInputFile(report_text.encode("utf-8"), filename=filename)
+    await message.answer_document(doc, caption=f"📄 Отчёт для {latest['url']}")
+
+
+@router.message(F.text == "📊 Подробный отчёт")
+async def btn_detailed_report(message: Message):
+    latest = await AuditService.get_latest_for_user(message.from_user.id)
+    if not latest or not latest.get("result"):
+        await message.answer("Нет сохранённого отчёта.", reply_markup=MAIN_MENU)
+        return
+
+    res = latest["result"]
+    http_data = res.get("http", {}) or {}
+    seo_data = res.get("seo", {}) or {}
+    tech_data = res.get("technical", {}) or {}
+    vuln_data = res.get("vulnerabilities", {}) or {}
+    quality = res.get("quality", {}) or {}
+
+    lines = [
+        f"📊 <b>Подробный отчёт:</b> <code>{html.escape(latest['url'])}</code>\n",
+        "<b>HTTP и TLS:</b>",
+        f"• Статус: {http_data.get('status_code', 'н/д')}, время ответа: {round(http_data.get('response_time_ms') or 0)} мс",
+        f"• Конечный URL: <code>{html.escape(str(http_data.get('final_url') or 'н/д'))}</code>",
+        f"• Сертификат: {'валиден' if http_data.get('certificate_valid') else 'не подтверждён'} "
+        f"(осталось дней: {http_data.get('certificate_days_remaining', 'н/д')})",
+        "",
+        "<b>SEO:</b>",
+        f"• Title ({seo_data.get('title_length', 0)} симв.): {html.escape(str(seo_data.get('title') or 'нет'))}",
+        f"• Description ({seo_data.get('meta_description_length', 0)} симв.): {html.escape(str(seo_data.get('meta_description') or 'нет'))}",
+        f"• H1: {seo_data.get('h1_count', 0)}, язык: {html.escape(str(seo_data.get('language') or 'не указан'))}",
+        f"• Canonical: {html.escape(str(seo_data.get('canonical') or 'нет'))}",
+        f"• Изображений без alt: {seo_data.get('images_without_alt', 0)}",
+        f"• robots.txt: {'да' if seo_data.get('robots_txt_present') else 'нет'}, sitemap.xml: {'да' if seo_data.get('sitemap_xml_present') else 'нет'}",
+        "",
+        "<b>Техническое качество:</b>",
+        f"• Сжатие (gzip/br): {'да' if tech_data.get('compression_present') else 'нет'}",
+        f"• Кеширующие заголовки: {'да' if tech_data.get('cache_headers_present') else 'нет'}",
+    ]
+
+    all_vulns = (vuln_data.get("vulnerabilities") or []) + (vuln_data.get("warnings") or [])
+    if all_vulns:
+        lines.extend(["", "<b>Замечания безопасности:</b>"])
+        for item in all_vulns[:10]:
+            lines.append(f"• {html.escape(str(item))}")
+
+    design_findings = (quality.get("design", {}) or {}).get("findings", []) or []
+    opt_findings = (quality.get("optimization", {}) or {}).get("findings", []) or []
+    if design_findings or opt_findings:
+        lines.extend(["", "<b>Дизайн и оптимизация:</b>"])
+        for item in (design_findings + opt_findings)[:10]:
+            lines.append(f"• {html.escape(str(item))}")
+
+    await _send_html_chunks(message, "\n".join(lines), reply_markup=AUDIT_KEYBOARD)
+
+
+@router.message(F.text == "🏠 Меню")
+async def btn_home_menu(message: Message):
+    await message.answer("🏠 Главное меню.", reply_markup=MAIN_MENU)
 
 
 @router.message(F.text == "❓ Помощь")
@@ -313,17 +513,22 @@ async def cmd_help(message: Message):
     await message.answer(
         "❓ <b>SiteDoctor — помощь</b>\n\n"
         "• Отправь ссылку на сайт для аудита\n"
-        "• Проверяются производительность, SEO, мобильная версия, заголовки, утечки в HTML, "
+        "• Проверяются производительность, SEO, robots.txt/sitemap.xml, мобильная версия, заголовки, утечки в HTML, "
         "доступность и оптимизация\n"
-        "• AI slop-сигналы не определяют авторство ИИ; анимации анализируются только "
-        "в доступных CSS\n"
+        "• /report — последний отчёт, /history — история проверок, /compare — сравнить два аудита\n"
         "• В отчёте указаны покрытие проверок и уверенность оценки\n"
         "• Анализируется одна страница; это не полный пентест\n"
-        "• Для отмены задачи отправь /cancel",
-        parse_mode="HTML"
+        "• Для отмены текущей проверки отправь /cancel",
+        parse_mode="HTML",
     )
 
 
 @router.message(Command("cancel"))
 async def cmd_cancel(message: Message):
-    await message.answer("✅ Операция отменена. Возвращаюсь в меню.", reply_markup=MAIN_MENU)
+    user_id = message.from_user.id
+    task = _active_tasks.get(user_id)
+    if task and not task.done():
+        task.cancel()
+        await message.answer("🛑 Текущая проверка отменяется. Возвращаюсь в меню.", reply_markup=MAIN_MENU)
+    else:
+        await message.answer("✅ Активных операций нет. Возвращаюсь в меню.", reply_markup=MAIN_MENU)
