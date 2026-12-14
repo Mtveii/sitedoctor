@@ -1,15 +1,21 @@
 """PageSpeed scoring and observed document response metrics."""
 import os
-from typing import Dict, Any, Optional
+from typing import Any
 import httpx
 from app.audit.http_checker import FetchedPage, safe_fetch
+from app.audit.page_utils import select_root_page
 
 
 class PerformanceChecker:
     def __init__(self, api_key: str = None):
         self.api_key = api_key or os.getenv("LIGHTHOUSE_API_KEY")
 
-    async def check(self, url: str, prefetched: Optional[FetchedPage] = None) -> Dict[str, Any]:
+    async def check(
+        self,
+        url: str,
+        prefetched: FetchedPage | None = None,
+        pages: list | None = None,
+    ) -> dict[str, Any]:
         result = {
             "url": url,
             "performance_score": None,
@@ -23,13 +29,29 @@ class PerformanceChecker:
             "errors": [],
         }
         try:
-            if prefetched is not None:
-                result["document_bytes"] = prefetched.content_length
-                result["redirect_count"] = max(0, len(prefetched.redirect_chain) - 1)
+            page = select_root_page(pages, prefetched)
+            if page is not None:
+                result["document_bytes"] = page.content_length
+                result["redirect_count"] = max(0, len(page.redirect_chain) - 1)
             else:
                 r = await safe_fetch(url, timeout=30.0)
                 result["document_bytes"] = len(r.content)
                 result["redirect_count"] = len(getattr(r, "_history_urls", []))
+            if pages is not None:
+                measured = [
+                    item for item in pages
+                    if getattr(item, "status_code", None) is not None
+                    and not getattr(item, "error", None)
+                ]
+                result["pages_measured"] = len(measured)
+                result["total_document_bytes"] = sum(
+                    int(getattr(item, "content_length", 0) or 0) for item in measured
+                )
+                if measured:
+                    result["redirect_count"] = max(
+                        max(0, len(getattr(item, "redirect_chain", [])) - 1)
+                        for item in measured
+                    )
         except Exception as e:
             result["errors"].append(str(e))
 

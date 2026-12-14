@@ -1,31 +1,43 @@
 """Basic SEO audit for a single page."""
 import asyncio
-from typing import Dict, Any, Optional
+from typing import Any
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
+from app.audit.crawler import find_broken_internal_links
 from app.audit.http_checker import FetchedPage, safe_fetch
 from app.audit.page_quality_checker import PageQualityChecker
+from app.audit.page_utils import select_root_page
 
 MAX_CONTENT_BYTES = 2 * 1024 * 1024
 
 
 class SEOChecker:
-    def __init__(self, timeout: float = 15.0):
+    def __init__(self, timeout: float = 15.0, max_content_bytes: int = MAX_CONTENT_BYTES):
         self.timeout = timeout
+        self.max_content_bytes = max_content_bytes
 
     @staticmethod
-    async def _check_aux_file(base_url: str, path: str) -> Optional[bool]:
+    async def _check_aux_file(base_url: str, path: str, fetcher=None) -> bool | None:
         parsed = urlparse(base_url)
         if not parsed.scheme or not parsed.netloc:
             return None
         target = f"{parsed.scheme}://{parsed.netloc}{path}"
         try:
+            if fetcher is not None:
+                resource = await fetcher.fetch(target)
+                return resource.status_code == 200 and resource.content_length > 0
             r = await safe_fetch(target, timeout=5.0, max_redirects=3)
             return r.status_code == 200 and len(r.content) > 0
         except Exception:
             return False
 
-    async def check(self, url: str, prefetched: Optional[FetchedPage] = None) -> Dict[str, Any]:
+    async def check(
+        self,
+        url: str,
+        prefetched: FetchedPage | None = None,
+        pages: list | None = None,
+        fetcher=None,
+    ) -> dict[str, Any]:
         result = {
             "url": url,
             "page_retrieved": False,
@@ -44,18 +56,18 @@ class SEOChecker:
             "open_graph": {},
             "structured_data": False,
             "internal_links": 0,
-            "broken_internal_links": None,
             "images_without_alt": 0,
             "quality": None,
             "errors": [],
         }
         try:
-            if prefetched is not None:
-                status_code = prefetched.status_code
-                headers_lower = {k.lower(): v for k, v in prefetched.headers.items()}
-                content_length = prefetched.content_length
-                text = prefetched.text
-                final_url = prefetched.final_url
+            page = select_root_page(pages, prefetched)
+            if page is not None:
+                status_code = page.status_code
+                headers_lower = {k.lower(): v for k, v in page.headers.items()}
+                content_length = page.content_length
+                text = page.text
+                final_url = page.final_url
             else:
                 r = await safe_fetch(url, timeout=self.timeout)
                 status_code = r.status_code
@@ -68,7 +80,7 @@ class SEOChecker:
             if not (200 <= status_code < 300):
                 result["errors"].append(f"Page returned HTTP {status_code}; SEO analysis skipped")
                 return result
-            if content_length > MAX_CONTENT_BYTES:
+            if content_length > self.max_content_bytes:
                 result["errors"].append("Response too large; SEO analysis skipped")
                 return result
             if "html" not in headers_lower.get("content-type", "").lower():
@@ -126,6 +138,9 @@ class SEOChecker:
                 if href.startswith("/") or url in href:
                     internal += 1
             result["internal_links"] = internal
+            if pages is not None:
+                result["pages_analyzed"] = len(pages)
+                result["broken_internal_links"] = find_broken_internal_links(pages)
 
             images = soup.find_all("img")
             result["images_count"] = len(images)
@@ -141,8 +156,8 @@ class SEOChecker:
                     text,
                     content_length,
                 ),
-                self._check_aux_file(final_url, "/robots.txt"),
-                self._check_aux_file(final_url, "/sitemap.xml"),
+                self._check_aux_file(final_url, "/robots.txt", fetcher),
+                self._check_aux_file(final_url, "/sitemap.xml", fetcher),
             )
             result["robots_txt_present"] = robots_ok
             result["sitemap_xml_present"] = sitemap_ok

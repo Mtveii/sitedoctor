@@ -4,7 +4,6 @@ import os
 
 class BotConfig(BaseModel):
     token: str = Field(default=os.getenv("BOT_TOKEN", ""), description="Telegram bot token")
-    admin_ids: List[int] = Field(default_factory=lambda: [int(x) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()], description="Admin Telegram IDs")
 
 class DatabaseConfig(BaseModel):
     url: str = Field(default=os.getenv("DATABASE_URL", "sqlite+aiosqlite:///sitedoctor.db"), description="PostgreSQL or SQLite connection URL")
@@ -15,6 +14,7 @@ class AuditConfig(BaseModel):
     max_depth: int = 3
     timeout_seconds: int = 30
     max_content_length: int = 1024 * 1024
+    max_concurrency: int = 6
 
 class SecurityConfig(BaseModel):
     allowed_schemes: List[str] = ["http", "https"]
@@ -36,4 +36,3 @@ class AppConfig(BaseModel):
     audit: AuditConfig = Field(default_factory=AuditConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
-    environment: str = os.getenv("ENVIRONMENT", "development")

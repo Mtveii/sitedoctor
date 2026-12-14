@@ -60,6 +60,19 @@ def test_unmeasured_performance_is_not_assigned_a_score():
     assert result["scores"]["performance"] is None
 
 
+def test_partial_crawl_reduces_coverage_and_confidence():
+    data = {"quality": {"design": {"score": 100}, "optimization": {"score": 100}}}
+    full = ScoringEngine.calculate(data)
+    partial = ScoringEngine.calculate(
+        {**data, "pages_scanned": 1, "pages_discovered": 4}
+    )
+
+    assert full["page_coverage_percent"] is None
+    assert partial["page_coverage_percent"] == 25
+    assert partial["coverage_percent"] == 5
+    assert partial["confidence"] == "low"
+
+
 def test_secret_pattern_finding_lowers_security_score():
     http = {"status_code": 200, "https_available": True, "headers": {}}
     no_leaks = ScoringEngine._security_score(

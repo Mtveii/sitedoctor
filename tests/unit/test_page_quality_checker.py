@@ -134,37 +134,27 @@ async def test_external_stylesheet_fetch_rejects_private_address():
 
 
 @pytest.mark.asyncio
-async def test_seo_audit_includes_page_quality_results(monkeypatch):
+async def test_seo_audit_includes_page_quality_results(monkeypatch, html_response):
     url = "https://public.example"
     body = (
         "<html lang='en'><head><title>Example site</title>"
         "<meta name='description' content='A useful site description'></head>"
         "<body><main><h1>Example</h1></main></body></html>"
     )
-    response = httpx.Response(
-        200,
-        headers={"content-type": "text/html; charset=utf-8"},
-        content=body,
-        request=httpx.Request("GET", url),
-    )
+    page_response = html_response(url, body)
+    aux_response = html_response(url, "auxiliary file")
 
-    class FakeAsyncClient:
-        def __init__(self, *args, **kwargs):
-            pass
+    async def fake_fetch(target, **kwargs):
+        if target.endswith(("/robots.txt", "/sitemap.xml")):
+            return aux_response
+        return page_response
 
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return False
-
-        async def get(self, request_url):
-            return response
-
-    monkeypatch.setattr("app.audit.seo_checker.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr("app.audit.seo_checker.safe_fetch", fake_fetch)
 
     result = await SEOChecker().check(url)
 
     assert result["page_retrieved"] is True
+    assert result["robots_txt_present"] is True
+    assert result["sitemap_xml_present"] is True
     assert result["quality"]["design"]["score"] is not None
     assert result["quality"]["data_leaks"]["scan_complete"] is True

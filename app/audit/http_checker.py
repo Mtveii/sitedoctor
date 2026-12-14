@@ -64,7 +64,7 @@ class HTTPChecker:
     async def _request(self, url: str) -> httpx.Response:
         return await safe_fetch(url, timeout=self.timeout)
 
-    async def check(self, url: str) -> Dict[str, Any]:
+    async def check(self, url: str, prefetched: Optional[FetchedPage] = None) -> Dict[str, Any]:
         result = {
             "url": url,
             "final_url": url,
@@ -92,14 +92,27 @@ class HTTPChecker:
                 result["https_available"] = False
                 result["errors"].append(f"HTTPS check failed: {e}")
 
-            r = await self._request(url)
+            r = prefetched if prefetched is not None else await self._request(url)
+            final_url = str(getattr(r, "final_url", getattr(r, "url", url)))
+            elapsed = getattr(r, "elapsed", None)
             result["status_code"] = r.status_code
-            result["final_url"] = str(r.url)
-            result["redirect_chain"] = getattr(r, "_history_urls", []) + [str(r.url)]
-            result["response_time_ms"] = r.elapsed.total_seconds() * 1000
+            result["final_url"] = final_url
+            result["redirect_chain"] = list(getattr(r, "redirect_chain", []))
+            if not result["redirect_chain"]:
+                result["redirect_chain"] = getattr(r, "_history_urls", []) + [final_url]
+            result["response_time_ms"] = (
+                elapsed.total_seconds() * 1000
+                if elapsed is not None
+                else getattr(r, "elapsed_ms", None) or 0
+            )
             result["headers"] = dict(r.headers)
 
-            content_len = len(r.content)
+            raw_content = getattr(r, "content", None)
+            content_len = (
+                len(raw_content)
+                if raw_content is not None
+                else getattr(r, "content_length", 0)
+            )
             if content_len > MAX_CONTENT_BYTES:
                 result["errors"].append(
                     f"Response exceeds the analysis size threshold ({content_len} bytes)"
@@ -107,7 +120,7 @@ class HTTPChecker:
             else:
                 result["_fetched_page"] = FetchedPage(
                     url=url,
-                    final_url=str(r.url),
+                    final_url=final_url,
                     status_code=r.status_code,
                     headers=dict(r.headers),
                     text=r.text,
@@ -116,7 +129,7 @@ class HTTPChecker:
                     redirect_chain=result["redirect_chain"],
                 )
             # TLS info
-            final_parsed = urlparse(str(r.url))
+            final_parsed = urlparse(final_url)
             if final_parsed.scheme == "https":
                 try:
                     host = final_parsed.hostname or ""

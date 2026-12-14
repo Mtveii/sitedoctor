@@ -80,7 +80,21 @@ class ScoringEngine:
             if available_weight
             else None
         )
-        coverage_percent = round(available_weight * 100)
+        pages_scanned = overall.get("pages_scanned")
+        pages_discovered = overall.get("pages_discovered")
+        page_coverage_percent: int | None = None
+        if (
+            isinstance(pages_scanned, int)
+            and isinstance(pages_discovered, int)
+            and pages_discovered > 0
+        ):
+            page_coverage_percent = round(
+                min(1.0, pages_scanned / pages_discovered) * 100
+            )
+        crawl_factor = (
+            page_coverage_percent / 100 if page_coverage_percent is not None else 1.0
+        )
+        coverage_percent = round(available_weight * crawl_factor * 100)
         confidence = (
             "high" if coverage_percent >= 90
             else "medium" if coverage_percent >= 70
@@ -94,6 +108,7 @@ class ScoringEngine:
             "overall_score": overall_score,
             "weights": SCORING_WEIGHTS,
             "coverage_percent": coverage_percent,
+            "page_coverage_percent": page_coverage_percent,
             "confidence": confidence,
             "unscored_sections": unscored_sections,
         }

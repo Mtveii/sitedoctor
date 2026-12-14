@@ -1,11 +1,11 @@
 from typing import Dict, Any
-from app.reports.pdf_generator import PDFGenerator
+from app.reports.text_report_generator import TextReportGenerator
 
 
 class ReportService:
-    async def generate_pdf(self, audit_result: Dict[str, Any], output_path: str) -> bool:
-        return PDFGenerator.generate_report(audit_result, output_path)
+    async def write_text_report(self, audit_result: Dict[str, Any], output_path: str) -> bool:
+        return TextReportGenerator.write_text_report(audit_result, output_path)
 
     @staticmethod
     def build_text_report(audit_result: Dict[str, Any]) -> str:
-        return PDFGenerator.build_text(audit_result)
+        return TextReportGenerator.build_text(audit_result)

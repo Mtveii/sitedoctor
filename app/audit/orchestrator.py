@@ -1,58 +1,96 @@
-"""Audit orchestrator that runs all checks and aggregates results."""
-from typing import Dict, Any
+"""Audit orchestrator that collects pages, analyses them and scores the result."""
+from __future__ import annotations
+
 import asyncio
-from app.audit.url_validator import URLValidator
-from app.audit.http_checker import HTTPChecker
-from app.audit.seo_checker import SEOChecker
-from app.audit.performance_checker import PerformanceChecker
-from app.audit.mobile_checker import MobileChecker
-from app.audit.technical_checker import TechnicalChecker
-from app.audit.vulnerability_monitor import VulnerabilityMonitor
-from app.audit.scoring import ScoringEngine
+from typing import Any
+
 from app.ai.summarizer import AISummarizer
+from app.audit.crawler import Crawler, find_broken_internal_links
+from app.audit.fetcher import Fetcher
+from app.audit.http_checker import HTTPChecker
+from app.audit.mobile_checker import MobileChecker
+from app.audit.page_utils import select_root_page
+from app.audit.performance_checker import PerformanceChecker
+from app.audit.scoring import ScoringEngine
+from app.audit.seo_checker import SEOChecker
+from app.audit.technical_checker import TechnicalChecker
+from app.audit.url_validator import URLValidator
+from app.audit.vulnerability_monitor import VulnerabilityMonitor
+from app.core.config import AuditConfig
+from app.core.schema import SCHEMA_VERSION
 
 
 class AuditOrchestrator:
-    def __init__(self):
-        self.http_checker = HTTPChecker()
-        self.seo_checker = SEOChecker()
+    def __init__(self, audit_config: AuditConfig | None = None) -> None:
+        self.config = audit_config or AuditConfig()
+        self.http_checker = HTTPChecker(timeout=self.config.timeout_seconds)
+        self.seo_checker = SEOChecker(
+            timeout=self.config.timeout_seconds,
+            max_content_bytes=self.config.max_content_length,
+        )
         self.perf_checker = PerformanceChecker()
         self.mobile_checker = MobileChecker()
         self.technical_checker = TechnicalChecker()
 
-    async def run(self, url: str, user_id: int, progress=None) -> Dict[str, Any]:
+    async def run(self, url: str, user_id: int, progress=None) -> dict[str, Any]:
         validated_url = URLValidator.validate(url)
 
-        async def notify(stage: str):
+        async def notify(stage: str) -> None:
             if progress is not None:
                 try:
                     await progress(stage)
                 except Exception:
                     pass
 
-        await notify("🌐 Загружаю страницу и проверяю HTTP/TLS...")
-        http_result = await self.http_checker.check(validated_url)
-        prefetched = http_result.pop("_fetched_page", None)
+        await notify("🌐 Готовлю обход сайта...")
+        async with Fetcher(
+            timeout=self.config.timeout_seconds,
+            max_content_length=self.config.max_content_length,
+            concurrency=self.config.max_concurrency,
+        ) as fetcher:
+            crawler = Crawler(
+                fetcher,
+                max_pages=self.config.max_pages,
+                max_depth=self.config.max_depth,
+                respect_robots=True,
+                timeout_seconds=self.config.timeout_seconds,
+            )
+            crawl = await crawler.crawl(validated_url, progress=notify)
+            pages = [*crawl.pages, *crawl.failed]
+            root_page = select_root_page(pages, None)
 
-        await notify("🔎 Проверяю SEO, производительность, мобильную версию и технические параметры...")
-        (
-            seo_result,
-            perf_result,
-            mobile_result,
-            technical_result,
-        ) = await asyncio.gather(
-            self.seo_checker.check(validated_url, prefetched=prefetched),
-            self.perf_checker.check(validated_url, prefetched=prefetched),
-            self.mobile_checker.check(validated_url, prefetched=prefetched),
-            self.technical_checker.check(validated_url, prefetched=prefetched),
-        )
+            await notify("🌐 Проверяю HTTP/TLS...")
+            http_result = await self.http_checker.check(validated_url, prefetched=root_page)
+
+            await notify("🔎 Анализирую страницы: SEO, производительность, мобильность...")
+            semaphore = asyncio.Semaphore(self.config.max_concurrency)
+
+            async def limited(check):
+                async with semaphore:
+                    return await check()
+
+            (
+                seo_result,
+                perf_result,
+                mobile_result,
+                technical_result,
+            ) = await asyncio.gather(
+                limited(lambda: self.seo_checker.check(
+                    validated_url, pages=pages, fetcher=fetcher
+                )),
+                limited(lambda: self.perf_checker.check(validated_url, pages=pages)),
+                limited(lambda: self.mobile_checker.check(validated_url, pages=pages)),
+                limited(lambda: self.technical_checker.check(validated_url, pages=pages)),
+            )
+
         quality_result = seo_result.pop("quality", None)
 
         await notify("🛡 Анализирую заголовки и признаки утечки...")
         vuln_result = VulnerabilityMonitor.check(validated_url, http_result)
 
         await notify("📊 Считаю итоговый балл...")
-        results = {
+        results: dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
             "url": validated_url,
             "user_id": user_id,
             "http": http_result,
@@ -62,6 +100,18 @@ class AuditOrchestrator:
             "technical": technical_result,
             "vulnerabilities": vuln_result,
             "quality": quality_result,
+            "pages_scanned": len(crawl.pages),
+            "pages_failed": len(crawl.failed),
+            "pages_discovered": crawl.pages_discovered,
+            "crawl_truncated": crawl.truncated,
+            "skipped_reason": crawl.skipped_reason,
+            "skipped": crawl.skipped[:20],
+            "robots_respected": crawl.robots_respected,
+            "internal_links_found": crawl.internal_links_found,
+            "external_links_found": crawl.external_links_found,
+            "resources_found": crawl.resources_found,
+            "broken_internal_links": find_broken_internal_links(pages),
+            "pages": [page.summary() for page in pages],
         }
         scores = ScoringEngine.calculate(results)
         results["scores"] = scores

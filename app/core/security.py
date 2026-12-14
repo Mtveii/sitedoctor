@@ -98,13 +98,11 @@ class SecurityValidator:
         # Block private/reserved IPs (literal and resolved)
         if cls.is_private_ip(host):
             raise URLValidationError(f"Private or reserved IP address '{host}' is not allowed")
-        # Prevent port-based bypasses for localhost
-        if parsed.port is not None:
-            pass  # ports allowed but host must still be valid public
-        # Rebuild clean URL
-        netloc = host
-        if parsed.port is not None:
-            netloc += f":{parsed.port}"
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise URLValidationError("Invalid port") from exc
+        netloc = host if port is None else f"{host}:{port}"
         return urlunparse((parsed.scheme, netloc, parsed.path or "/", parsed.params, parsed.query, parsed.fragment))
 
     @classmethod

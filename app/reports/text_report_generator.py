@@ -2,7 +2,7 @@
 from typing import Any, Dict
 
 
-class PDFGenerator:
+class TextReportGenerator:
     @staticmethod
     def build_text(data: Dict[str, Any]) -> str:
         scores_data = data.get("scores", {}) or {}
@@ -80,9 +80,9 @@ class PDFGenerator:
         return "\n".join(lines) + "\n"
 
     @staticmethod
-    def generate_report(data: dict, output_path: str) -> bool:
+    def write_text_report(data: dict, output_path: str) -> bool:
         try:
-            content = PDFGenerator.build_text(data)
+            content = TextReportGenerator.build_text(data)
             with open(output_path, "w", encoding="utf-8") as f:
                 f.write(content)
             return True

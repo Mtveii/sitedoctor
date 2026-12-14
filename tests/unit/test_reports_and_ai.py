@@ -1,4 +1,5 @@
-from app.reports.pdf_generator import PDFGenerator
+from app.core.schema import SCHEMA_VERSION, get_schema_version
+from app.reports.text_report_generator import TextReportGenerator
 from app.services.report_service import ReportService
 
 
@@ -39,4 +40,11 @@ def test_build_text_report_includes_sections_and_aux_seo():
     assert "sitemap.xml present: False" in text
     assert "[WARNING] Missing CSP" in text
     assert "1. Add CSP header." in text
-    assert PDFGenerator.build_text(sample) == text
+    assert TextReportGenerator.build_text(sample) == text
+
+
+def test_schema_version_helper_handles_legacy_snapshots():
+    assert SCHEMA_VERSION == 1
+    assert get_schema_version({"schema_version": SCHEMA_VERSION}) == 1
+    assert get_schema_version({}) == 0
+    assert get_schema_version({"schema_version": "1"}) == 0

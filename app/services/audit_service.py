@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List, Tuple
 from urllib.parse import urlparse
 from sqlalchemy import select, desc
+from app.core.schema import get_schema_version
 from app.database import session as db_session
 from app.database.models import User, Audit, AuditSection
 
@@ -23,6 +24,8 @@ class AuditService:
         overall_score = scores_data.get("overall_score")
         coverage = float(scores_data.get("coverage_percent") or 0.0)
         parsed = urlparse(url)
+        snapshot = dict(result)
+        snapshot.setdefault("schema_version", 0)
         now = datetime.utcnow()
 
         async with db_session.session_factory() as session:
@@ -44,7 +47,7 @@ class AuditService:
                 coverage=coverage,
                 started_at=now,
                 completed_at=now,
-                configuration_snapshot=result,
+                configuration_snapshot=snapshot,
             )
             session.add(audit)
             await session.flush()
@@ -86,6 +89,7 @@ class AuditService:
                 "coverage": audit.coverage,
                 "completed_at": audit.completed_at,
                 "result": audit.configuration_snapshot or {},
+                "schema_version": get_schema_version(audit.configuration_snapshot or {}),
             }
 
     @staticmethod
@@ -148,6 +152,7 @@ class AuditService:
                     "coverage": a.coverage,
                     "completed_at": a.completed_at,
                     "result": a.configuration_snapshot or {},
+                    "schema_version": get_schema_version(a.configuration_snapshot or {}),
                 }
 
             return to_dict(previous), to_dict(latest)
