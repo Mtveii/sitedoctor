@@ -106,6 +106,10 @@ def _format_summary_report(validated: str, result: dict) -> str:
         vuln_text.append("🟠 Предупреждения:")
         for warning in vuln.get("warnings", [])[:3]:
             vuln_text.append(f"  • {html.escape(str(warning))}")
+    for item in (vuln.get("findings") or [])[:3]:
+        vuln_text.append(
+            f"  • [{str(item.get('severity', 'warning')).upper()}] {html.escape(str(item.get('title')))}"
+        )
     if vuln.get("leaks"):
         vuln_text.append("ℹ️ Информация о заголовках сервера:")
         for l in vuln.get("leaks", [])[:2]:
@@ -462,6 +466,7 @@ async def btn_detailed_report(message: Message):
     http_data = res.get("http", {}) or {}
     seo_data = res.get("seo", {}) or {}
     tech_data = res.get("technical", {}) or {}
+    tls_data = http_data.get("tls", {}) or {}
     vuln_data = res.get("vulnerabilities", {}) or {}
     quality = res.get("quality", {}) or {}
 
@@ -472,6 +477,12 @@ async def btn_detailed_report(message: Message):
         f"• Конечный URL: <code>{html.escape(str(http_data.get('final_url') or 'н/д'))}</code>",
         f"• Сертификат: {'валиден' if http_data.get('certificate_valid') else 'не подтверждён'} "
         f"(осталось дней: {http_data.get('certificate_days_remaining', 'н/д')})",
+        f"• TLS: {tls_data.get('protocol', 'н/д')}, шифр: {tls_data.get('cipher', 'н/д')}",
+        (
+            f"• Цепочка: {tls_data.get('chain_length', 'н/д')} серт., "
+            f"полная={tls_data.get('chain_complete', 'н/д')}, "
+            f"совпадение хоста={tls_data.get('hostname_match', 'н/д')}"
+        ),
         "",
         "<b>SEO:</b>",
         f"• Title ({seo_data.get('title_length', 0)} симв.): {html.escape(str(seo_data.get('title') or 'нет'))}",
@@ -487,6 +498,11 @@ async def btn_detailed_report(message: Message):
     ]
 
     all_vulns = (vuln_data.get("vulnerabilities") or []) + (vuln_data.get("warnings") or [])
+    for item in (vuln_data.get("findings") or [])[:10]:
+        all_vulns.append(
+            f"[{str(item.get('severity', 'warning')).upper()}] "
+            f"{item.get('title')}: {item.get('evidence')}"
+        )
     if all_vulns:
         lines.extend(["", "<b>Замечания безопасности:</b>"])
         for item in all_vulns[:10]:

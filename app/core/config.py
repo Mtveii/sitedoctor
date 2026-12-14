@@ -15,6 +15,14 @@ class AuditConfig(BaseModel):
     timeout_seconds: int = 30
     max_content_length: int = 1024 * 1024
     max_concurrency: int = 6
+    port_check_opt_in: bool = Field(
+        default=os.getenv("PORT_CHECK_OPT_IN", "").lower() in {"1", "true", "yes"},
+        description="Explicit opt-in for standard web port reachability probes",
+    )
+    rdap_enabled: bool = Field(
+        default=os.getenv("RDAP_ENABLED", "").lower() in {"1", "true", "yes"},
+        description="Allow public RDAP lookup for domain age signals",
+    )
 
 class SecurityConfig(BaseModel):
     allowed_schemes: List[str] = ["http", "https"]

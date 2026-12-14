@@ -12,6 +12,8 @@ class TextReportGenerator:
         perf_data = data.get("performance", {}) or {}
         vuln_data = data.get("vulnerabilities", {}) or {}
         quality = data.get("quality", {}) or {}
+        tls = http_data.get("tls", {}) or {}
+        redirects = http_data.get("redirect_analysis", {}) or {}
 
         lines = [
             "=== SiteDoctor Technical Audit Report ===",
@@ -34,6 +36,10 @@ class TextReportGenerator:
             f"HTTPS available: {http_data.get('https_available', 'N/A')}",
             f"Certificate valid: {http_data.get('certificate_valid', 'N/A')}",
             f"Certificate days remaining: {http_data.get('certificate_days_remaining', 'N/A')}",
+            f"TLS protocol / cipher: {tls.get('protocol', 'N/A')} / {tls.get('cipher', 'N/A')}",
+            f"Certificate chain: {tls.get('chain_length', 'N/A')} certs, complete={tls.get('chain_complete', 'N/A')}, self_signed={tls.get('self_signed', 'N/A')}",
+            f"Hostname match / wildcard: {tls.get('hostname_match', 'N/A')} / {tls.get('wildcard', 'N/A')}",
+            f"Redirect hops: {redirects.get('hop_count', 'N/A')}, http_to_https={redirects.get('http_to_https', 'N/A')}, loop={redirects.get('loop', 'N/A')}",
             "",
             "--- SEO ---",
             f"Title ({seo_data.get('title_length', 0)} chars): {seo_data.get('title') or 'N/A'}",
@@ -57,11 +63,15 @@ class TextReportGenerator:
             ])
 
         vulns = vuln_data.get("vulnerabilities", []) or []
+        findings = vuln_data.get("findings", []) or []
         warnings = vuln_data.get("warnings", []) or []
-        if vulns or warnings:
+        if vulns or findings or warnings:
             lines.extend(["", "--- Security Findings ---"])
             for v in vulns:
                 lines.append(f"[CRITICAL] {v}")
+            for item in findings:
+                severity = str(item.get("severity", "warning")).upper()
+                lines.append(f"[{severity}] {item.get('title')}: {item.get('evidence')}")
             for w in warnings:
                 lines.append(f"[WARNING] {w}")
 

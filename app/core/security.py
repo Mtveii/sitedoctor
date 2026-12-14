@@ -106,8 +106,14 @@ class SecurityValidator:
         return urlunparse((parsed.scheme, netloc, parsed.path or "/", parsed.params, parsed.query, parsed.fragment))
 
     @classmethod
-    def validate_redirect_target(cls, current_url: str, redirect_url: str, redirect_depth: int = 0) -> str:
-        if redirect_depth > 5:
+    def validate_redirect_target(
+        cls,
+        current_url: str,
+        redirect_url: str,
+        redirect_depth: int = 0,
+        max_redirects: int = 10,
+    ) -> str:
+        if redirect_depth > max_redirects:
             raise URLValidationError("Too many redirects")
         parsed = urlparse(redirect_url)
         host = parsed.hostname

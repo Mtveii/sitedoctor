@@ -3,14 +3,17 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import urlparse
 
 from app.ai.summarizer import AISummarizer
 from app.audit.crawler import Crawler, find_broken_internal_links
 from app.audit.fetcher import Fetcher
 from app.audit.http_checker import HTTPChecker
+from app.audit.infra_checker import check_dns, check_rdap
 from app.audit.mobile_checker import MobileChecker
 from app.audit.page_utils import select_root_page
 from app.audit.performance_checker import PerformanceChecker
+from app.audit.port_checker import check_reachability
 from app.audit.scoring import ScoringEngine
 from app.audit.seo_checker import SEOChecker
 from app.audit.technical_checker import TechnicalChecker
@@ -46,6 +49,7 @@ class AuditOrchestrator:
         async with Fetcher(
             timeout=self.config.timeout_seconds,
             max_content_length=self.config.max_content_length,
+            max_redirects=10,
             concurrency=self.config.max_concurrency,
         ) as fetcher:
             crawler = Crawler(
@@ -60,7 +64,9 @@ class AuditOrchestrator:
             root_page = select_root_page(pages, None)
 
             await notify("🌐 Проверяю HTTP/TLS...")
-            http_result = await self.http_checker.check(validated_url, prefetched=root_page)
+            http_result = await self.http_checker.check(
+                validated_url, prefetched=root_page, fetcher=fetcher
+            )
 
             await notify("🔎 Анализирую страницы: SEO, производительность, мобильность...")
             semaphore = asyncio.Semaphore(self.config.max_concurrency)
@@ -86,7 +92,18 @@ class AuditOrchestrator:
         quality_result = seo_result.pop("quality", None)
 
         await notify("🛡 Анализирую заголовки и признаки утечки...")
-        vuln_result = VulnerabilityMonitor.check(validated_url, http_result)
+        vuln_result = VulnerabilityMonitor.check(
+            validated_url, http_result, pages=pages
+        )
+        host = urlparse(validated_url).hostname or ""
+        if self.config.port_check_opt_in and host:
+            vuln_result["port_checks"] = await check_reachability(host)
+
+        await notify("🌐 Собираю DNS/RDAP-сигналы...")
+        dns_result = await check_dns(host) if host else {"resolves": False}
+        rdap_result = (
+            await check_rdap(host) if host and self.config.rdap_enabled else None
+        )
 
         await notify("📊 Считаю итоговый балл...")
         results: dict[str, Any] = {
@@ -100,6 +117,8 @@ class AuditOrchestrator:
             "technical": technical_result,
             "vulnerabilities": vuln_result,
             "quality": quality_result,
+            "dns": dns_result,
+            "rdap": rdap_result,
             "pages_scanned": len(crawl.pages),
             "pages_failed": len(crawl.failed),
             "pages_discovered": crawl.pages_discovered,

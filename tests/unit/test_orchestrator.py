@@ -47,7 +47,7 @@ async def test_orchestrator_reports_crawl_metadata(monkeypatch):
                 return resource(url, "", 404)
             return resource(url, "")
 
-    async def fake_http_check(self, url, prefetched=None):
+    async def fake_http_check(self, url, prefetched=None, fetcher=None):
         return {
             "url": url,
             "status_code": 200,

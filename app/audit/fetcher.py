@@ -25,6 +25,7 @@ class FetchedResource:
     content_length: int = 0
     elapsed_ms: float | None = None
     redirect_chain: list[str] = field(default_factory=list)
+    set_cookies: list[str] = field(default_factory=list)
     error: str | None = None
     truncated: bool = False
 
@@ -127,7 +128,12 @@ class Fetcher:
 
         started = time.monotonic()
         history: list[str] = []
+        visited_hops: set[str] = set()
         for _ in range(self.max_redirects + 1):
+            hop_key = self.normalize(current)
+            if hop_key in visited_hops:
+                return await self._failed(key, url, "Redirect loop detected")
+            visited_hops.add(hop_key)
             try:
                 SecurityValidator.validate_redirect_target(url, current, len(history))
             except (URLValidationError, ValueError) as exc:
@@ -142,7 +148,7 @@ class Fetcher:
                 target = urljoin(str(response.url), location)
                 try:
                     SecurityValidator.validate_redirect_target(
-                        url, target, len(history) + 1
+                        url, target, len(history) + 1, self.max_redirects
                     )
                 except (URLValidationError, ValueError) as exc:
                     return await self._failed(key, url, f"Unsafe redirect: {exc}")
@@ -159,6 +165,7 @@ class Fetcher:
                 status_code=response.status_code,
                 content=b"" if truncated else content,
                 headers=dict(response.headers),
+                set_cookies=list(response.headers.get_list("set-cookie")),
                 text="" if truncated else response.text,
                 content_length=content_length,
                 elapsed_ms=(time.monotonic() - started) * 1000,
