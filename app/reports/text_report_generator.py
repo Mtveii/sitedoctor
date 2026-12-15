@@ -83,10 +83,44 @@ class TextReportGenerator:
             lines.extend(["", "--- SEO Details ---"])
             lines.extend(f"- {item}" for item in seo_details)
 
+        estimated = perf_data.get("estimated", {}) or {}
+        resources = perf_data.get("resources", {}) or {}
+        render = resources.get("render", {}) or {}
+        images = resources.get("images", {}) or {}
+        lines.extend([
+            "",
+            "--- Performance ---",
+            (
+                f"Score: {perf_data.get('performance_score', 'N/A')}/100 "
+                f"(source={perf_data.get('score_source', 'N/A')}, "
+                f"confidence={perf_data.get('confidence', 'N/A')})"
+            ),
+            (
+                f"TTFB: {perf_data.get('ttfb_ms', 'N/A')} ms; "
+                f"document bytes: {perf_data.get('document_bytes', 'N/A')}; "
+                f"pages measured: {perf_data.get('pages_measured', 'N/A')}"
+            ),
+            (
+                f"Compression applied: {estimated.get('compression_applied', 'N/A')}; "
+                f"cache max-age: {estimated.get('cache_max_age', 'N/A')}; "
+                f"immutable: {estimated.get('immutable', estimated.get('cache_immutable', 'N/A'))}"
+            ),
+            (
+                f"Blocking scripts/styles: {render.get('blocking_script_count', 'N/A')}/"
+                f"{render.get('blocking_stylesheet_count', 'N/A')}; "
+                f"preload/preconnect: {render.get('preload_count', 'N/A')}/"
+                f"{render.get('preconnect_count', 'N/A')}"
+            ),
+            (
+                f"Images: total={images.get('total', 'N/A')}, "
+                f"modern={images.get('modern_formats', 'N/A')}, "
+                f"lazy={images.get('lazy', 'N/A')}, "
+                f"srcset={images.get('srcset', 'N/A')}"
+            ),
+        ])
         if perf_data.get("lcp") is not None or perf_data.get("fcp") is not None:
             lines.extend([
-                "",
-                "--- Performance (PageSpeed Lab) ---",
+                "--- PageSpeed Lab vitals ---",
                 f"FCP: {perf_data.get('fcp', 'N/A')} ms",
                 f"LCP: {perf_data.get('lcp', 'N/A')} ms",
                 f"TBT: {perf_data.get('tbt', 'N/A')} ms",

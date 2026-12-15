@@ -233,11 +233,17 @@ def _format_summary_report(validated: str, result: dict) -> str:
             vitals.append(f"{label} {performance[key]} мс")
     if isinstance(performance.get("cls"), (int, float)):
         vitals.append(f"CLS {performance['cls']:.3f}")
-    vitals_text = (
-        "PageSpeed Lab: " + ", ".join(vitals) + "."
-        if vitals
-        else "Метрики PageSpeed Lab не получены."
+    perf_score = performance.get("performance_score")
+    perf_source = performance.get("score_source") or "н/д"
+    ttfb = performance.get("ttfb_ms")
+    base_text = (
+        f"Оценка ({perf_source}): {perf_score}/100"
+        if isinstance(perf_score, (int, float))
+        else f"Оценка ({perf_source}): недостаточно данных"
     )
+    if isinstance(ttfb, (int, float)):
+        base_text += f"; TTFB {ttfb} мс"
+    vitals_text = base_text + (". PageSpeed Lab: " + ", ".join(vitals) if vitals else ".")
 
     env = result.get("environment") or {}
     env_parts = []

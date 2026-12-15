@@ -109,6 +109,8 @@ class ScoringEngine:
             "overall_score": overall_score,
             "weights": SCORING_WEIGHTS,
             "coverage_percent": coverage_percent,
+            "performance_source": performance.get("score_source"),
+            "performance_confidence": performance.get("confidence"),
             "page_coverage_percent": page_coverage_percent,
             "confidence": confidence,
             "unscored_sections": unscored_sections,

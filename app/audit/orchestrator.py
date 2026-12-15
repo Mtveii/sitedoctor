@@ -88,7 +88,9 @@ class AuditOrchestrator:
                 limited(lambda: self.seo_checker.check(
                     validated_url, pages=pages, fetcher=fetcher
                 )),
-                limited(lambda: self.perf_checker.check(validated_url, pages=pages)),
+                limited(lambda: self.perf_checker.check(
+                    validated_url, pages=pages, http_result=http_result
+                )),
                 limited(lambda: self.mobile_checker.check(validated_url, pages=pages)),
                 limited(lambda: self.technical_checker.check(validated_url, pages=pages)),
             )

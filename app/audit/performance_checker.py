@@ -1,13 +1,19 @@
-"""PageSpeed scoring and observed document response metrics."""
+"""PageSpeed scoring plus an always-available honest estimated score."""
+from __future__ import annotations
+
 import os
 from typing import Any
+
 import httpx
+from bs4 import BeautifulSoup
+
 from app.audit.http_checker import FetchedPage, safe_fetch
 from app.audit.page_utils import select_root_page
+from app.audit.performance_metrics import analyze_resources, estimate_performance
 
 
 class PerformanceChecker:
-    def __init__(self, api_key: str = None):
+    def __init__(self, api_key: str | None = None) -> None:
         self.api_key = api_key or os.getenv("LIGHTHOUSE_API_KEY")
 
     async def check(
@@ -15,17 +21,23 @@ class PerformanceChecker:
         url: str,
         prefetched: FetchedPage | None = None,
         pages: list | None = None,
+        http_result: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        result = {
+        result: dict[str, Any] = {
             "url": url,
             "performance_score": None,
+            "score_source": None,
+            "confidence": None,
             "fcp": None,
             "lcp": None,
             "tbt": None,
             "cls": None,
             "speed_index": None,
+            "ttfb_ms": None,
             "document_bytes": None,
             "redirect_count": None,
+            "resources": {},
+            "estimated": {},
             "errors": [],
         }
         try:
@@ -33,10 +45,15 @@ class PerformanceChecker:
             if page is not None:
                 result["document_bytes"] = page.content_length
                 result["redirect_count"] = max(0, len(page.redirect_chain) - 1)
+                headers = dict(page.headers or {})
+                html = page.text or ""
             else:
-                r = await safe_fetch(url, timeout=30.0)
-                result["document_bytes"] = len(r.content)
-                result["redirect_count"] = len(getattr(r, "_history_urls", []))
+                response = await safe_fetch(url, timeout=30.0)
+                result["document_bytes"] = len(response.content)
+                result["redirect_count"] = len(getattr(response, "_history_urls", []))
+                headers = dict(response.headers)
+                html = response.text
+
             if pages is not None:
                 measured = [
                     item for item in pages
@@ -52,34 +69,61 @@ class PerformanceChecker:
                         max(0, len(getattr(item, "redirect_chain", [])) - 1)
                         for item in measured
                     )
-        except Exception as e:
-            result["errors"].append(str(e))
+
+            if http_result:
+                timing = http_result.get("response_time_ms")
+                if isinstance(timing, (int, float)):
+                    result["ttfb_ms"] = round(float(timing), 1)
+
+            soup = BeautifulSoup(html, "html.parser")
+            result["resources"] = analyze_resources(soup, url)
+            result["estimated"] = estimate_performance(
+                result["resources"],
+                headers,
+                result["document_bytes"],
+                result["redirect_count"],
+                result["ttfb_ms"],
+            )
+        except Exception as exc:
+            result["errors"].append(str(exc))
 
         if self.api_key:
             try:
                 endpoint = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
                 params = {"url": url, "key": self.api_key, "category": "performance"}
                 async with httpx.AsyncClient(timeout=60) as client:
-                    r = await client.get(endpoint, params=params)
-                    r.raise_for_status()
-                    data = r.json()
-                    lhr = data.get("lighthouseResult", {})
-                    cats = lhr.get("categories", {})
-                    perf = cats.get("performance", {})
-                    score = perf.get("score")
-                    if score is not None:
-                        result["performance_score"] = round(score * 100)
-                    audits = lhr.get("audits", {})
-                    def num(key):
-                        v = audits.get(key, {}).get("numericValue")
-                        return round(v) if isinstance(v, (int, float)) else None
-                    result["fcp"] = num("first-contentful-paint")
-                    result["lcp"] = num("largest-contentful-paint")
-                    result["tbt"] = num("total-blocking-time")
-                    result["cls"] = audits.get("cumulative-layout-shift", {}).get("numericValue")
-                    result["speed_index"] = num("speed-index")
-            except Exception as e:
-                result["errors"].append(f"PageSpeed unavailable: {e}")
+                    response = await client.get(endpoint, params=params)
+                    response.raise_for_status()
+                    data = response.json()
+                lhr = data.get("lighthouseResult", {})
+                perf = lhr.get("categories", {}).get("performance", {})
+                score = perf.get("score")
+                if score is not None:
+                    result["performance_score"] = round(score * 100)
+                    result["score_source"] = "pagespeed"
+                    result["confidence"] = "high"
+                audits = lhr.get("audits", {})
+
+                def number(key: str) -> int | None:
+                    value = audits.get(key, {}).get("numericValue")
+                    return round(value) if isinstance(value, (int, float)) else None
+
+                result["fcp"] = number("first-contentful-paint")
+                result["lcp"] = number("largest-contentful-paint")
+                result["tbt"] = number("total-blocking-time")
+                result["cls"] = audits.get(
+                    "cumulative-layout-shift", {}
+                ).get("numericValue")
+                result["speed_index"] = number("speed-index")
+            except Exception as exc:
+                result["errors"].append(f"PageSpeed unavailable: {exc}")
         else:
-            result["errors"].append("LIGHTHOUSE_API_KEY not set; performance score unavailable")
+            result["errors"].append(
+                "LIGHTHOUSE_API_KEY not set; using estimated performance score"
+            )
+
+        if result["score_source"] is None:
+            result["performance_score"] = result.get("estimated", {}).get("score")
+            result["score_source"] = "estimated"
+            result["confidence"] = "medium"
         return result

@@ -26,8 +26,8 @@ SiteDoctor — Telegram-бот для первичной технической 
 | Раздел | Что проверяется | Важные оговорки |
 |---|---|---|
 | HTTP и TLS | Ответ сайта, HTTP-статус, валидированные редиректы, доступность HTTPS, версия TLS, шифр, цепочка сертификатов, self-signed/wildcard и совпадение хоста | OCSP-stapling, Certificate Transparency и DNSSEC не проверяются; это не конфигурация всего сервера |
-| SEO | `title`/description с рекомендациями по длине, H1, canonical, meta robots, hreflang, robots.txt (группы UA, `Allow`/`Disallow`, `Crawl-delay`, `Sitemap`, noindex), sitemap.xml (включая index/gzip), JSON-LD, OG/Twitter, объём текста, дубли и orphan-страницы | HTML разбирается статистически; проверяются только ссылки, попавшие в ограниченный обход. Sitemap сверяется с обойдёнными страницами |
-| Производительность | Размеры HTML обойдённых страниц и число редиректов; при наличии `LIGHTHOUSE_API_KEY` — лабораторный PageSpeed score, FCP, LCP, TBT, CLS и Speed Index | Без ключа балл производительности недоступен. PageSpeed — лабораторные данные, не полевые показатели реальных посетителей |
+| SEO | `title`/description с рекомендациями по длине, H1, canonical, meta robots, hreflang, robots.txt (группы UA, `Allow`/`Disallow`, `Crawl-delay`, `Sitemap`, noindex), sitemap.xml (включая index/gzip), JSON-LD, OG/Twitter, объём текста, дубли и orphan-страницы | HTML разбирается статически; проверяются только ссылки, попавшие в ограниченный обход. Sitemap сверяется с обойдёнными страницами |
+| Производительность | TTFB, размеры HTML обойдённых страниц и редиректы; современные форматы/lazy/srcset изображений, блокирующие скрипты и стили, preload/preconnect, шрифты (`font-display`, Google Fonts), сторонние скрипты и трекеры; сжатие и директивы кэша. При `LIGHTHOUSE_API_KEY` — лабораторный PageSpeed score, FCP, LCP, TBT, CLS и Speed Index | Без ключа score всё равно считается как эвристическая оценка с `confidence=estimated`; это не Lighthouse и не полевые данные реальных посетителей |
 | Мобильная разметка | Наличие meta viewport и `width=device-width` | Нет эмуляции телефона, браузерного рендеринга или проверки фактической ширины элементов |
 | Технические заголовки | Наличие сжатия gzip/Brotli и заголовков кеширования | Это ограниченный набор сигналов, а не полный технический аудит |
 | Дизайн и доступность | Landmark `main`, порядок заголовков, подписи полей, доступные имена ссылок/кнопок, CSS-фокус, `prefers-reduced-motion` и использование `transition: all` | Контраст, размер кликабельных областей, визуальная иерархия и реальное поведение интерфейса не измеряются |
@@ -87,7 +87,7 @@ SiteDoctor — Telegram-бот для первичной технической 
 - Python 3.13 (рекомендуемая версия; она указана в `Dockerfile`).
 - Telegram-бот, созданный через [@BotFather](https://t.me/BotFather), и его токен.
 - Доступ к сети для бота и проверяемых публичных сайтов.
-- Необязательно: ключ Google PageSpeed Insights API в `LIGHTHOUSE_API_KEY`, если нужен лабораторный балл производительности.
+- Необязательно: ключ Google PageSpeed Insights API в `LIGHTHOUSE_API_KEY`, если нужны лабораторные метрики; без ключа используется локальная оценка.
 
 ## Настройка и запуск локально
 
@@ -149,7 +149,7 @@ cd sitedoctor
 |---|---|---|
 | `BOT_TOKEN` | Да | Токен Telegram-бота от BotFather |
 | `DATABASE_URL` | Нет | URL SQLAlchemy. По умолчанию `sqlite+aiosqlite:///sitedoctor.db` |
-| `LIGHTHOUSE_API_KEY` | Нет | Ключ PageSpeed Insights API; без него лабораторный performance score не выдаётся |
+| `LIGHTHOUSE_API_KEY` | Нет | Ключ PageSpeed Insights API; без него выдаётся локальная оценка с `score_source=estimated` |
 | `PORT_CHECK_OPT_IN` | Нет | Явное согласие на проверку доступности стандартных веб-портов; по умолчанию `false` |
 | `RDAP_ENABLED` | Нет | Разрешить публичный RDAP-запрос для сигналов о возрасте домена; по умолчанию `false` |
 | `DEEP_PROBE_ENABLED` | Нет | Разрешить GET-пробы открытых конфигов и сканирование JS/source maps; по умолчанию `false` |
@@ -214,7 +214,8 @@ app/
   core/        конфигурация, URL/security-валидация и версионирование снапшотов
   (audit/)     tls_checker, port_checker, infra_checker, env_fingerprint,
                config_probe, asset_scan, drift, security_headers,
-               seo_parsers, seo_analysis — транспорт, SEO, безопасность и OSINT
+               seo_parsers, seo_analysis, performance_metrics — транспорт,
+               SEO, безопасность, производительность и OSINT
   database/    модели SQLAlchemy и инициализация базы
 migrations/   SQL-миграции (config_field_history)
   reports/     генерация текстового отчёта
@@ -246,8 +247,8 @@ docker-compose.yml
 
 **В отчёте нет балла производительности**
 
-- Это ожидаемо, если `LIGHTHOUSE_API_KEY` не задан или PageSpeed Insights недоступен.
-- Остальные проверки могут завершиться, даже если PageSpeed не вернул метрики.
+- Если `LIGHTHOUSE_API_KEY` не задан или PageSpeed недоступен, смотрите на `score_source=estimated` и метрики TTFB/ресурсов.
+- Лабораторные метрики LCP/FCP/TBT/CLS остаются пустыми без API-ключа — это честно, а не нули.
 
 **Адрес отклоняется**
 
