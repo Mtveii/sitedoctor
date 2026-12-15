@@ -6,7 +6,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from app.ai.summarizer import AISummarizer
+from app.audit.asset_scan import scan_client_assets
+from app.audit.config_probe import probe_config_files
 from app.audit.crawler import Crawler, find_broken_internal_links
+from app.audit.env_fingerprint import analyze_environment
 from app.audit.fetcher import Fetcher
 from app.audit.http_checker import HTTPChecker
 from app.audit.infra_checker import check_dns, check_rdap
@@ -89,12 +92,50 @@ class AuditOrchestrator:
                 limited(lambda: self.technical_checker.check(validated_url, pages=pages)),
             )
 
+            env_result = analyze_environment(
+                http_result.get("headers", {}),
+                pages,
+                http_result.get("tls"),
+                http_result.get("set_cookies"),
+            )
+            config_probe_result = None
+            asset_scan_result = None
+            if self.config.deep_probe_enabled:
+                await notify("🔍 Проверяю открытые конфиги и клиентские ассеты...")
+                config_probe_result = await probe_config_files(validated_url, fetcher)
+                asset_scan_result = await scan_client_assets(
+                    validated_url, pages, fetcher
+                )
+
         quality_result = seo_result.pop("quality", None)
 
         await notify("🛡 Анализирую заголовки и признаки утечки...")
         vuln_result = VulnerabilityMonitor.check(
             validated_url, http_result, pages=pages
         )
+        vuln_result["findings"].extend(env_result["findings"])
+        if config_probe_result is not None:
+            for entry in config_probe_result["exposed"]:
+                severity = (
+                    "critical" if entry["type"] in ("env", "debug_endpoint")
+                    else "high"
+                )
+                vuln_result["findings"].append({
+                    "severity": severity,
+                    "title": f"Открытый конфиг/ендпоинт: {entry['path']}",
+                    "evidence": f"type={entry['type']}; значения не выводятся",
+                    "confidence": "high",
+                })
+        if asset_scan_result is not None:
+            for item in asset_scan_result["findings"]:
+                vuln_result["findings"].append({
+                    "severity": "high",
+                    "title": f"Секретоподобный шаблон в ассете: {item['type']}",
+                    "evidence": f"source={item['source']}; значение скрыто",
+                    "confidence": "medium",
+                })
+        if vuln_result["findings"] and vuln_result["status"] == "ok":
+            vuln_result["status"] = "warning"
         host = urlparse(validated_url).hostname or ""
         if self.config.port_check_opt_in and host:
             vuln_result["port_checks"] = await check_reachability(host)
@@ -117,6 +158,9 @@ class AuditOrchestrator:
             "technical": technical_result,
             "vulnerabilities": vuln_result,
             "quality": quality_result,
+            "environment": env_result,
+            "config_probe": config_probe_result,
+            "asset_scan": asset_scan_result,
             "dns": dns_result,
             "rdap": rdap_result,
             "pages_scanned": len(crawl.pages),

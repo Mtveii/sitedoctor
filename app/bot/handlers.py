@@ -3,12 +3,16 @@ import html
 import logging
 import time
 from urllib.parse import urlparse
-from aiogram import Router, F
-from aiogram.types import Message, BufferedInputFile
-from aiogram.filters import Command
-from app.bot.keyboards import MAIN_MENU, AUDIT_KEYBOARD
-from app.audit.url_validator import URLValidator
+
+from aiogram import F, Router
+from aiogram.filters import Command, CommandObject
+from aiogram.types import BufferedInputFile, Message
+
+from app.audit.drift import diff_snapshots
 from app.audit.orchestrator import AuditOrchestrator
+from app.audit.url_validator import URLValidator
+from app.bot.keyboards import AUDIT_KEYBOARD, MAIN_MENU
+from app.core.config import AppConfig
 from app.services.audit_service import AuditService
 from app.services.report_service import ReportService
 
@@ -220,9 +224,37 @@ def _format_summary_report(validated: str, result: dict) -> str:
         else "Метрики PageSpeed Lab не получены."
     )
 
+    env = result.get("environment") or {}
+    env_parts = []
+    banners = env.get("banners") or {}
+    if banners.get("server"):
+        server_info = banners["server"]
+        env_parts.append(
+            f"Server: {server_info.get('product') or 'н/д'}{' ' + str(server_info['version']) if server_info.get('version') else ''}"
+        )
+    stack_names = [
+        str(item.get("name")) for item in (env.get("stack") or []) if isinstance(item, dict)
+    ]
+    if stack_names:
+        env_parts.append("стек: " + ", ".join(stack_names[:5]))
+    if env.get("eol"):
+        env_parts.append(f"EOL-признаков: {len(env['eol'])}")
+    if env.get("debug_signals"):
+        env_parts.append(f"debug-сигналов: {len(env['debug_signals'])}")
+    env_line = (
+        f"\n🌐 Окружение: {'; '.join(env_parts)}."
+        if env_parts
+        else "\n🌐 Окружение: явных признаков не найдено."
+    )
+
     ai_block = ""
     if result.get("ai_summary"):
         ai_block = f"\n\n🤖 <b>Рекомендации ИИ:</b>\n{html.escape(str(result['ai_summary']))}"
+    asset_note = (
+        "Клиентские ассеты проверены в рамках deep probe; значения не выводятся."
+        if result.get("asset_scan")
+        else "Внешние JavaScript-бандлы не сканируются."
+    )
 
     return (
         f"🩺 <b>SiteDoctor — отчёт</b>\n\n"
@@ -244,11 +276,12 @@ def _format_summary_report(validated: str, result: dict) -> str:
         f"🎞 Анимации: {html.escape(animation_text)}\n"
         f"🔐 Утечки данных: {html.escape(leak_text)}\n"
         f"🎨 Дизайн/оптимизация:\n{quality_findings_text}"
+        f"{env_line}"
         f"{ai_block}\n\n"
         "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
         "мобильная адаптация оценивается по viewport, "
         "а не по браузерному рендерингу. Это пассивная проверка, не полный "
-        "пентест; HTML-скан не проверяет внешние JavaScript-бандлы."
+        f"пентест; {asset_note}"
     )
 
 
@@ -431,6 +464,69 @@ async def cmd_compare(message: Message):
     for key, title in labels.items():
         lines.append(f"{title}: {fmt_delta(p_sec.get(key), c_sec.get(key))}")
     await message.answer("\n".join(lines), reply_markup=MAIN_MENU, parse_mode="HTML")
+
+
+@router.message(Command("drift"))
+async def cmd_drift(message: Message, command: CommandObject):
+    target = (command.args or "").strip()
+    if target:
+        try:
+            url = URLValidator.validate(target)
+        except Exception:
+            await message.answer("❌ Некорректный или небезопасный URL.", reply_markup=MAIN_MENU)
+            return
+    else:
+        latest = await AuditService.get_latest_for_user(message.from_user.id)
+        if not latest:
+            await message.answer(
+                "🧭 Нет сохранённых аудитов. Отправьте URL или укажите адрес: /drift https://example.com",
+                reply_markup=MAIN_MENU,
+            )
+            return
+        url = latest["url"]
+
+    audits = await AuditService.get_audits_for_url(message.from_user.id, url, limit=2)
+    if len(audits) < 2:
+        await message.answer(
+            "🧭 Для сравнения нужно минимум два аудита одного адреса.",
+            reply_markup=MAIN_MENU,
+        )
+        return
+
+    domain = urlparse(url).hostname or ""
+    histories = await AuditService.get_config_history(message.from_user.id, domain)
+    stale_days = AppConfig().audit.stale_days
+    diff = diff_snapshots(
+        audits[1]["result"], audits[0]["result"],
+        histories=histories, stale_days=stale_days,
+    )
+
+    lines = [
+        "🧭 <b>Дрейф конфигурации</b>",
+        f"Сайт: <code>{html.escape(url)}</code>",
+        "",
+    ]
+    if diff["changes"]:
+        lines.append("Изменения в отслеживаемых полях:")
+        for item in diff["changes"][:10]:
+            old = html.escape(str(item.get("old") or "—"))
+            new = html.escape(str(item.get("new") or "—"))
+            lines.append(f"• {html.escape(item['field'])}: {old} → {new} ({item['type']})")
+    else:
+        lines.append("Изменений в отслеживаемых полях нет.")
+
+    if diff["stale"]:
+        lines.extend([
+            "",
+            f"Не менялись ≥ {stale_days} дней (признак устаревшей конфигурации):",
+        ])
+        for item in diff["stale"][:10]:
+            lines.append(
+                f"• {html.escape(item['field'])}: "
+                f"{html.escape(str(item['value']))} ({item['days_unchanged']} дн.)"
+            )
+    lines.append("\nЭто косвенные признаки, не доказательство.")
+    await _send_html_chunks(message, "\n".join(lines), reply_markup=MAIN_MENU)
 
 
 @router.message(F.text == "🔄 Повторить аудит")

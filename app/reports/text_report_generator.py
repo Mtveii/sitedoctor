@@ -75,6 +75,32 @@ class TextReportGenerator:
             for w in warnings:
                 lines.append(f"[WARNING] {w}")
 
+        environment = data.get("environment", {}) or {}
+        if environment:
+            lines.extend(["", "--- Environment & Configuration ---"])
+            for name, info in (environment.get("banners") or {}).items():
+                label = f"{name}: {info.get('product') or 'N/A'}"
+                if info.get("version"):
+                    label += f" {info['version']}"
+                lines.append(label)
+            stack = [str(item.get("name")) for item in (environment.get("stack") or []) if isinstance(item, dict)]
+            if stack:
+                lines.append(f"Stack: {', '.join(stack[:10])}")
+            for item in (environment.get("debug_signals") or [])[:5]:
+                lines.append(f"[DEBUG] {item.get('type')} (confidence={item.get('confidence')})")
+            for item in (environment.get("eol") or [])[:5]:
+                lines.append(f"[EOL] {item.get('component')} {item.get('version')} since {item.get('eol_date')}")
+            lines.append("note: server env vars are not directly observable via HTTP")
+
+        probe = data.get("config_probe") or {}
+        for entry in (probe.get("exposed") or [])[:10]:
+            lines.append(
+                f"[EXPOSED] {entry.get('path')} (type={entry.get('type')}, values redacted)"
+            )
+        asset_scan = data.get("asset_scan") or {}
+        for item in (asset_scan.get("findings") or [])[:10]:
+            lines.append(f"[ASSET_SECRET] {item.get('type')} @ {item.get('source')}")
+
         ai_summary = data.get("ai_summary")
         if ai_summary:
             lines.extend(["", "--- AI Summary ---", str(ai_summary)])

@@ -23,6 +23,14 @@ class AuditConfig(BaseModel):
         default=os.getenv("RDAP_ENABLED", "").lower() in {"1", "true", "yes"},
         description="Allow public RDAP lookup for domain age signals",
     )
+    stale_days: int = Field(
+        default=int(os.getenv("STALE_DAYS", "90")),
+        description="Unchanged configuration fields older than this are flagged as stale",
+    )
+    deep_probe_enabled: bool = Field(
+        default=os.getenv("DEEP_PROBE_ENABLED", "").lower() in {"1", "true", "yes"},
+        description="Opt-in for configuration file probes and client asset secret scans",
+    )
 
 class SecurityConfig(BaseModel):
     allowed_schemes: List[str] = ["http", "https"]

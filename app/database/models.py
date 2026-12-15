@@ -1,7 +1,12 @@
-from sqlalchemy import DateTime, String, Integer, Float, Boolean, Text, JSON, ForeignKey
+from sqlalchemy import DateTime, String, Integer, Float, Boolean, Text, JSON, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from datetime import datetime
+from datetime import UTC, datetime
 import uuid
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
 
 class Base(DeclarativeBase):
     pass
@@ -13,8 +18,8 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(255), nullable=True)
     language: Mapped[str] = mapped_column(String(10), default="ru")
     status: Mapped[str] = mapped_column(String(50), default="active")
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.utcnow())
-    updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.utcnow(), onupdate=lambda: datetime.utcnow())
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
     audits = relationship("Audit", back_populates="user", cascade="all, delete-orphan")
     subscriptions = relationship("Subscription", back_populates="user", cascade="all, delete-orphan")
 
@@ -24,7 +29,7 @@ class Subscription(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     plan: Mapped[str] = mapped_column(String(50), default="free")
     status: Mapped[str] = mapped_column(String(50), default="active")
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.utcnow())
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     provider: Mapped[str] = mapped_column(String(50), nullable=True)
     provider_subscription_id: Mapped[str] = mapped_column(String(255), nullable=True)
@@ -40,7 +45,7 @@ class Audit(Base):
     status: Mapped[str] = mapped_column(String(50), default="pending")
     overall_score: Mapped[float] = mapped_column(Float, nullable=True)
     coverage: Mapped[float] = mapped_column(Float, default=0.0)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.utcnow())
+    started_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
     error_code: Mapped[str] = mapped_column(String(50), nullable=True)
     configuration_snapshot: Mapped[dict] = mapped_column(JSON, nullable=True)
@@ -59,6 +64,24 @@ class AuditSection(Base):
     metrics: Mapped[dict] = mapped_column(JSON, nullable=True)
     error_details: Mapped[str] = mapped_column(Text, nullable=True)
     audit = relationship("Audit", back_populates="sections")
+
+class ConfigFieldHistory(Base):
+    __tablename__ = "config_field_history"
+    __table_args__ = (
+        UniqueConstraint(
+            "telegram_id", "domain", "field_name", name="uq_config_field_identity"
+        ),
+    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    telegram_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    domain: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    field_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    value_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    value_preview: Mapped[str] = mapped_column(String(200), nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+    last_changed_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
 
 class AuditFinding(Base):
     __tablename__ = "audit_findings"
