@@ -18,6 +18,7 @@ from app.audit.page_utils import select_root_page
 from app.audit.performance_checker import PerformanceChecker
 from app.audit.port_checker import check_reachability
 from app.audit.scoring import ScoringEngine
+from app.audit.security_headers import confirmed_vulnerabilities
 from app.audit.seo_checker import SEOChecker
 from app.audit.technical_checker import TechnicalChecker
 from app.audit.url_validator import URLValidator
@@ -125,6 +126,7 @@ class AuditOrchestrator:
                     "title": f"Открытый конфиг/ендпоинт: {entry['path']}",
                     "evidence": f"type={entry['type']}; значения не выводятся",
                     "confidence": "high",
+                    "confirmed": True,
                 })
         if asset_scan_result is not None:
             for item in asset_scan_result["findings"]:
@@ -134,6 +136,11 @@ class AuditOrchestrator:
                     "evidence": f"source={item['source']}; значение скрыто",
                     "confidence": "medium",
                 })
+        vuln_result["vulnerabilities"] = (
+            confirmed_vulnerabilities(vuln_result["findings"])
+            if http_result.get("status_code") is not None
+            else []
+        )
         if vuln_result["findings"] and vuln_result["status"] == "ok":
             vuln_result["status"] = "warning"
         host = urlparse(validated_url).hostname or ""

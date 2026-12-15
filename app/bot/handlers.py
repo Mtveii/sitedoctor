@@ -105,7 +105,14 @@ def _format_summary_report(validated: str, result: dict) -> str:
     if vuln.get("vulnerabilities"):
         vuln_text.append("🔴 Подтверждённые проблемы:")
         for v in vuln.get("vulnerabilities", [])[:3]:
-            vuln_text.append(f"  • {html.escape(str(v))}")
+            if isinstance(v, dict):
+                label = (
+                    f"[{str(v.get('severity', 'critical')).upper()}] "
+                    f"{v.get('title')}: {v.get('evidence')}"
+                )
+            else:
+                label = str(v)
+            vuln_text.append(f"  • {html.escape(label)}")
     if vuln.get("warnings"):
         vuln_text.append("🟠 Предупреждения:")
         for warning in vuln.get("warnings", [])[:3]:
@@ -593,7 +600,16 @@ async def btn_detailed_report(message: Message):
         f"• Кеширующие заголовки: {'да' if tech_data.get('cache_headers_present') else 'нет'}",
     ]
 
-    all_vulns = (vuln_data.get("vulnerabilities") or []) + (vuln_data.get("warnings") or [])
+    all_vulns = []
+    for item in (vuln_data.get("vulnerabilities") or []):
+        if isinstance(item, dict):
+            all_vulns.append(
+                f"[{str(item.get('severity', 'critical')).upper()}] "
+                f"{item.get('title')}: {item.get('evidence')}"
+            )
+        else:
+            all_vulns.append(str(item))
+    all_vulns.extend(vuln_data.get("warnings") or [])
     for item in (vuln_data.get("findings") or [])[:10]:
         all_vulns.append(
             f"[{str(item.get('severity', 'warning')).upper()}] "

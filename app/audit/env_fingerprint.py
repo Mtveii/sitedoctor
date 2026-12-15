@@ -171,6 +171,7 @@ def analyze_environment(
             "title": f"Признак debug-режима: {item['type']}",
             "evidence": f"{item['evidence']} (без вывода значений)",
             "confidence": item["confidence"],
+            "confirmed": item["confidence"] == "high",
         })
     for item in result["eol"]:
         result["findings"].append({

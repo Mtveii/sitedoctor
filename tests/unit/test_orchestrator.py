@@ -5,6 +5,7 @@ from app.audit.fetcher import FetchedResource
 from app.audit.http_checker import HTTPChecker
 from app.audit.orchestrator import AuditOrchestrator
 from app.core.config import AuditConfig
+from app.reports.text_report_generator import TextReportGenerator
 
 ROOT = "https://public.example/"
 BODY = (
@@ -80,3 +81,64 @@ async def test_orchestrator_reports_crawl_metadata(monkeypatch):
     assert len(result["pages"]) == 2
     assert result["broken_internal_links"][0]["status_code"] == 404
     assert result["scores"]["page_coverage_percent"] == 50
+
+
+@pytest.mark.asyncio
+async def test_open_env_file_becomes_critical_vulnerability(monkeypatch):
+    class FakeFetcher:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def fetch(self, url: str) -> FetchedResource:
+            if url.endswith("/robots.txt"):
+                return FetchedResource(url=url, final_url=url, status_code=404, headers={})
+            if url == "https://public.example/.env":
+                body = "APP_ENV=production\nAPP_DEBUG=true\nSECRET_KEY=supersecretvalue123"
+                return FetchedResource(
+                    url=url,
+                    final_url=url,
+                    status_code=200,
+                    headers={"content-type": "text/plain"},
+                    content=body.encode(),
+                    text=body,
+                    content_length=len(body),
+                )
+            if url == ROOT:
+                return resource(url, BODY)
+            return FetchedResource(url=url, final_url=url, status_code=404, headers={})
+
+    async def fake_http_check(self, url, prefetched=None, fetcher=None):
+        return {
+            "url": url,
+            "status_code": 200,
+            "final_url": url,
+            "headers": {},
+            "set_cookies": [],
+            "https_available": True,
+            "certificate_valid": True,
+            "certificate_days_remaining": 60,
+            "redirect_chain": [url],
+            "errors": [],
+        }
+
+    async def fake_summary(audit_result, config=None):
+        return None
+
+    monkeypatch.setattr(
+        "app.audit.orchestrator.Fetcher", lambda **kwargs: FakeFetcher()
+    )
+    monkeypatch.setattr(HTTPChecker, "check", fake_http_check)
+    monkeypatch.setattr(AISummarizer, "summarize", staticmethod(fake_summary))
+
+    result = await AuditOrchestrator(
+        AuditConfig(max_pages=2, max_depth=1, deep_probe_enabled=True)
+    ).run(ROOT, 1)
+
+    assert result["config_probe"]["exposed"][0]["path"] == "/.env"
+    assert "supersecretvalue123" not in repr(result)
+    confirmed = result["vulnerabilities"]["vulnerabilities"]
+    assert any(v["severity"] == "critical" for v in confirmed)
+    assert "[CRITICAL]" in TextReportGenerator.build_text(result)

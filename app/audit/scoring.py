@@ -32,6 +32,7 @@ class ScoringEngine:
         scores["security"] = ScoringEngine._security_score(
             http,
             quality.get("data_leaks", {}),
+            overall.get("vulnerabilities") or [],
         )
 
         mobile = overall.get("mobile", {})
@@ -158,11 +159,19 @@ class ScoringEngine:
     def _security_score(
         http: Dict[str, Any],
         data_leak_scan: Dict[str, Any] | None = None,
+        vulnerabilities: list | None = None,
     ) -> Any:
         if http.get("status_code") is None:
             return None
 
         checks = []
+        confirmed_critical = any(
+            isinstance(item, dict)
+            and item.get("severity") in ("critical", "high")
+            and item.get("confirmed") is True
+            for item in (vulnerabilities or [])
+        )
+        checks.append((15, not confirmed_critical))
         https_available = http.get("https_available")
         if isinstance(https_available, bool):
             checks.append((30, https_available))

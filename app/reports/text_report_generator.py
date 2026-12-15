@@ -68,7 +68,13 @@ class TextReportGenerator:
         if vulns or findings or warnings:
             lines.extend(["", "--- Security Findings ---"])
             for v in vulns:
-                lines.append(f"[CRITICAL] {v}")
+                if isinstance(v, dict):
+                    lines.append(
+                        f"[{str(v.get('severity', 'critical')).upper()}] "
+                        f"{v.get('title')}: {v.get('evidence')}"
+                    )
+                else:
+                    lines.append(f"[CRITICAL] {v}")
             for item in findings:
                 severity = str(item.get("severity", "warning")).upper()
                 lines.append(f"[{severity}] {item.get('title')}: {item.get('evidence')}")

@@ -2,6 +2,7 @@ from app.audit.env_fingerprint import (
     analyze_environment,
     parse_banner,
 )
+from app.audit.security_headers import confirmed_vulnerabilities
 
 
 def test_parse_banner_extracts_product_and_version():
@@ -34,6 +35,22 @@ def test_environment_detects_stack_debug_and_eol():
     assert any(item["component"] == "php" for item in result["eol"])
     assert any("TLS" in item["signal"] for item in result["deprecated"])
     assert all(item.get("confidence") for item in result["findings"])
+
+
+def test_debug_signal_is_confirmed_critical():
+    page = type("Page", (), {
+        "text": "You're seeing this error because you have DEBUG = True",
+        "headers": {},
+    })()
+    result = analyze_environment({}, [page], {}, [])
+
+    finding = next(
+        item for item in result["findings"]
+        if item["title"].startswith("Признак debug-режима")
+    )
+    assert finding["severity"] == "critical"
+    assert finding["confirmed"] is True
+    assert confirmed_vulnerabilities(result["findings"])
 
 
 def test_environment_without_signals_is_empty():
