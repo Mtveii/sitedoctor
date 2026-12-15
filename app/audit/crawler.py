@@ -28,6 +28,7 @@ class PageResult:
     depth: int
     error: str | None = None
     links: list[str] = field(default_factory=list)
+    raw_links: list[str] = field(default_factory=list)
 
     def summary(self) -> dict[str, object]:
         return {
@@ -157,10 +158,11 @@ class Crawler:
                 result.failed.append(page)
                 continue
 
-            internal, resources, external = self._extract_links(
+            internal, resources, external, raw_internal = self._extract_links(
                 resource, root_netloc
             )
             page.links = internal
+            page.raw_links = raw_internal
             result.pages.append(page)
             result.internal_links_found += len(internal)
 
@@ -186,9 +188,10 @@ class Crawler:
     @staticmethod
     def _extract_links(
         resource: FetchedResource, root_netloc: str
-    ) -> tuple[list[str], list[str], list[str]]:
+    ) -> tuple[list[str], list[str], list[str], list[str]]:
         soup = BeautifulSoup(resource.text, "html.parser")
         internal: list[str] = []
+        raw_internal: list[str] = []
         resources: list[str] = []
         external: list[str] = []
         seen_internal: set[str] = set()
@@ -206,6 +209,7 @@ class Crawler:
                 if key not in seen_internal:
                     seen_internal.add(key)
                     internal.append(key)
+                    raw_internal.append(absolute)
             else:
                 external.append(absolute)
 
@@ -219,18 +223,42 @@ class Crawler:
             if parsed.scheme in ("http", "https") and parsed.netloc:
                 resources.append(absolute)
 
-        return internal, resources, external
+        return internal, resources, external, raw_internal
 
 
 def find_broken_internal_links(pages: list[PageResult]) -> list[dict[str, object]]:
-    """Compare discovered internal links with actually fetched page statuses."""
+    """Compare discovered internal links with fetched statuses and anchors."""
     statuses: dict[str, PageResult] = {}
     for page in pages:
         statuses[Fetcher.normalize(page.url)] = page
 
     broken: list[dict[str, object]] = []
     seen: set[str] = set()
+
     for page in pages:
+        for raw in getattr(page, "raw_links", []) or []:
+            parsed = urlparse(raw)
+            fragment = parsed.fragment
+            target = statuses.get(Fetcher.normalize(raw))
+            if target is None or not fragment:
+                continue
+            if target.error or target.status_code is None or target.status_code >= 400:
+                continue
+            soup = BeautifulSoup(target.text or "", "html.parser")
+            if soup.find(id=fragment) or soup.find(attrs={"name": fragment}):
+                continue
+            key = f"anchor:{Fetcher.normalize(page.url)}->{Fetcher.normalize(raw)}#{fragment}"
+            if key in seen:
+                continue
+            seen.add(key)
+            broken.append({
+                "source_url": page.url,
+                "url": raw,
+                "reason": "missing_anchor",
+                "status_code": target.status_code,
+                "error": None,
+            })
+
         for link in page.links:
             target = statuses.get(Fetcher.normalize(link))
             if target is None:
@@ -241,12 +269,13 @@ def find_broken_internal_links(pages: list[PageResult]) -> list[dict[str, object
             if key in seen:
                 continue
             seen.add(key)
-            broken.append(
-                {
-                    "source_url": page.url,
-                    "url": link,
-                    "status_code": target.status_code,
-                    "error": target.error,
-                }
-            )
+            entry: dict[str, object] = {
+                "source_url": page.url,
+                "url": link,
+                "status_code": target.status_code,
+                "error": target.error,
+            }
+            if len(target.redirect_chain) > 1:
+                entry["redirect_chain"] = target.redirect_chain
+            broken.append(entry)
     return broken

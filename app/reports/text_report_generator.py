@@ -50,6 +50,38 @@ class TextReportGenerator:
             f"sitemap.xml present: {seo_data.get('sitemap_xml_present', 'N/A')}",
             f"Images without alt: {seo_data.get('images_without_alt', 0)}",
         ]
+        robots_data = seo_data.get("robots") or {}
+        sitemap_data = seo_data.get("sitemap") or {}
+        structured = seo_data.get("structured_data_details") or {}
+        content = seo_data.get("content_analysis") or {}
+        seo_details = []
+        if robots_data.get("conflicts"):
+            seo_details.append(f"robots.txt conflicts: {len(robots_data['conflicts'])}")
+        if robots_data.get("sitemaps"):
+            seo_details.append(f"robots.txt sitemaps: {len(robots_data['sitemaps'])}")
+        if sitemap_data.get("urls"):
+            seo_details.append(f"sitemap URLs: {len(sitemap_data['urls'])}")
+        if sitemap_data.get("not_found"):
+            seo_details.append(f"sitemap URLs not crawled: {len(sitemap_data['not_found'])}")
+        if structured.get("issues"):
+            seo_details.append(f"JSON-LD issues: {len(structured['issues'])}")
+        hreflang = seo_data.get("hreflang") or {}
+        canonical_analysis = seo_data.get("canonical_analysis") or {}
+        if hreflang.get("issues"):
+            seo_details.append(f"hreflang issues: {len(hreflang['issues'])}")
+        if canonical_analysis.get("issues"):
+            seo_details.append(
+                f"canonical issues: {len(canonical_analysis['issues'])}"
+            )
+        if content.get("word_count") is not None:
+            seo_details.append(f"content words: {content['word_count']}")
+        if seo_data.get("broken_internal_links"):
+            seo_details.append(
+                f"broken internal links: {len(seo_data['broken_internal_links'])}"
+            )
+        if seo_details:
+            lines.extend(["", "--- SEO Details ---"])
+            lines.extend(f"- {item}" for item in seo_details)
 
         if perf_data.get("lcp") is not None or perf_data.get("fcp") is not None:
             lines.extend([

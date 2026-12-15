@@ -145,6 +145,27 @@ class ScoringEngine:
         add_check(5, bool(seo.get("structured_data")))
         add_check(5, bool(seo.get("open_graph")))
 
+        broken = seo.get("broken_internal_links")
+        if isinstance(broken, list):
+            add_check(10, not broken)
+        for key, weight in (
+            ("robots", 5), ("sitemap", 5), ("structured_data_details", 5),
+            ("hreflang", 5), ("content_analysis", 5),
+        ):
+            section = seo.get(key)
+            if not isinstance(section, dict):
+                continue
+            issue_key = {
+                "robots": "conflicts",
+                "sitemap": "not_found",
+                "structured_data_details": "issues",
+                "hreflang": "issues",
+                "content_analysis": "thin_content",
+            }[key]
+            if issue_key in section:
+                value = section[issue_key]
+                add_check(weight, not value)
+
         images_count = seo.get("images_count")
         if isinstance(images_count, int) and images_count > 0:
             missing_alt = seo.get("images_without_alt")

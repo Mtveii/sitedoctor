@@ -26,7 +26,7 @@ SiteDoctor — Telegram-бот для первичной технической 
 | Раздел | Что проверяется | Важные оговорки |
 |---|---|---|
 | HTTP и TLS | Ответ сайта, HTTP-статус, валидированные редиректы, доступность HTTPS, версия TLS, шифр, цепочка сертификатов, self-signed/wildcard и совпадение хоста | OCSP-stapling, Certificate Transparency и DNSSEC не проверяются; это не конфигурация всего сервера |
-| SEO | `title`, meta description, H1, canonical, robots, язык документа, Open Graph, JSON-LD, `alt` у изображений и доступность внутренних ссылок | HTML разбирается статически; проверяются только ссылки, попавшие в ограниченный обход |
+| SEO | `title`/description с рекомендациями по длине, H1, canonical, meta robots, hreflang, robots.txt (группы UA, `Allow`/`Disallow`, `Crawl-delay`, `Sitemap`, noindex), sitemap.xml (включая index/gzip), JSON-LD, OG/Twitter, объём текста, дубли и orphan-страницы | HTML разбирается статистически; проверяются только ссылки, попавшие в ограниченный обход. Sitemap сверяется с обойдёнными страницами |
 | Производительность | Размеры HTML обойдённых страниц и число редиректов; при наличии `LIGHTHOUSE_API_KEY` — лабораторный PageSpeed score, FCP, LCP, TBT, CLS и Speed Index | Без ключа балл производительности недоступен. PageSpeed — лабораторные данные, не полевые показатели реальных посетителей |
 | Мобильная разметка | Наличие meta viewport и `width=device-width` | Нет эмуляции телефона, браузерного рендеринга или проверки фактической ширины элементов |
 | Технические заголовки | Наличие сжатия gzip/Brotli и заголовков кеширования | Это ограниченный набор сигналов, а не полный технический аудит |
@@ -213,8 +213,8 @@ app/
   bot/         обработчики Telegram и клавиатуры
   core/        конфигурация, URL/security-валидация и версионирование снапшотов
   (audit/)     tls_checker, port_checker, infra_checker, env_fingerprint,
-               config_probe, asset_scan, drift, security_headers — транспорт,
-               безопасность и OSINT-сигналы
+               config_probe, asset_scan, drift, security_headers,
+               seo_parsers, seo_analysis — транспорт, SEO, безопасность и OSINT
   database/    модели SQLAlchemy и инициализация базы
 migrations/   SQL-миграции (config_field_history)
   reports/     генерация текстового отчёта

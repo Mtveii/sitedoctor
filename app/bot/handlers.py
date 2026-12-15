@@ -99,6 +99,14 @@ def _format_summary_report(validated: str, result: dict) -> str:
         r_label = "есть" if robots_ok else "нет"
         s_label = "есть" if sitemap_ok else "нет"
         findings.append(f"📄 robots.txt: {r_label}; sitemap.xml: {s_label}.")
+    broken_links = seo_data.get("broken_internal_links") or []
+    if broken_links:
+        findings.append(f"🔗 Битых внутренних ссылок: {len(broken_links)}.")
+    sitemap_data = seo_data.get("sitemap") or {}
+    if sitemap_data.get("not_found"):
+        findings.append(
+            f"🗺 URL в sitemap без обхода: {len(sitemap_data['not_found'])}."
+        )
 
     vuln = result.get("vulnerabilities", {})
     vuln_text = []

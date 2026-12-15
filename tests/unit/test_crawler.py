@@ -84,6 +84,21 @@ async def test_broken_internal_links_are_detected():
 
 
 @pytest.mark.asyncio
+async def test_missing_anchor_is_reported():
+    root = "https://public.example/"
+    target = "https://public.example/page"
+    pages = {
+        root: resource(root, f'<a href="{target}#nope">x</a>'),
+        target: resource(target, "<h1 id='exists'>ok</h1>"),
+    }
+
+    result = await Crawler(FakeFetcher(pages), max_pages=5, max_depth=1).crawl(root)
+    broken = find_broken_internal_links([*result.pages, *result.failed])
+
+    assert any(item.get("reason") == "missing_anchor" for item in broken)
+
+
+@pytest.mark.asyncio
 async def test_robots_disallows_are_skipped():
     root = "https://public.example/"
 
