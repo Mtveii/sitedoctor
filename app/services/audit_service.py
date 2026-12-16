@@ -123,7 +123,9 @@ class AuditService:
             }
 
     @staticmethod
-    async def get_history_for_user(telegram_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+    async def get_history_for_user(
+        telegram_id: int, limit: int = 10, offset: int = 0
+    ) -> list[dict[str, Any]]:
         if db_session.session_factory is None:
             return []
 
@@ -133,6 +135,7 @@ class AuditService:
                 .join(User, Audit.user_id == User.id)
                 .where(User.telegram_id == telegram_id)
                 .order_by(desc(Audit.id))
+                .offset(offset)
                 .limit(limit)
             )
             audits = (await session.execute(stmt)).scalars().all()

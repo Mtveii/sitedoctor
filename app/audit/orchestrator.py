@@ -53,7 +53,13 @@ class AuditOrchestrator:
                 except Exception:
                     pass
 
+        def checkpoint() -> None:
+            task = asyncio.current_task()
+            if task is not None and task.cancelled():
+                raise asyncio.CancelledError()
+
         await notify("🌐 Готовлю обход сайта...")
+        checkpoint()
         async with Fetcher(
             timeout=self.config.timeout_seconds,
             max_content_length=self.config.max_content_length,
@@ -68,6 +74,7 @@ class AuditOrchestrator:
                 timeout_seconds=self.config.timeout_seconds,
             )
             crawl = await crawler.crawl(validated_url, progress=notify)
+            checkpoint()
             pages = [*crawl.pages, *crawl.failed]
             root_page = select_root_page(pages, None)
 
@@ -115,6 +122,7 @@ class AuditOrchestrator:
                 )
 
         quality_result = seo_result.pop("quality", None)
+        checkpoint()
 
         await notify("♿ Проверяю доступность и адаптивность...")
         root_soup = (
@@ -195,6 +203,7 @@ class AuditOrchestrator:
         )
 
         await notify("📊 Считаю итоговый балл...")
+        checkpoint()
         results: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
             "url": validated_url,

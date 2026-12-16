@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from app.ai.summarizer import AISummarizer
@@ -208,3 +210,34 @@ async def test_open_env_file_becomes_critical_vulnerability(monkeypatch):
     confirmed = result["vulnerabilities"]["vulnerabilities"]
     assert any(v["severity"] == "critical" for v in confirmed)
     assert "[CRITICAL]" in TextReportGenerator.build_text(result)
+
+
+@pytest.mark.asyncio
+async def test_cancel_stops_audit_at_checkpoint(monkeypatch):
+    class FakeFetcher:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def fetch(self, url: str) -> FetchedResource:
+            if url.endswith("/robots.txt"):
+                return FetchedResource(url=url, final_url=url, status_code=404, headers={})
+            return resource(url, BODY)
+
+    async def fake_http_check(self, url, prefetched=None, fetcher=None):
+        return {"url": url, "status_code": 200, "final_url": url, "headers": {}}
+
+    monkeypatch.setattr(
+        "app.audit.orchestrator.Fetcher", lambda **kwargs: FakeFetcher()
+    )
+    monkeypatch.setattr(HTTPChecker, "check", fake_http_check)
+
+    async def cancel_progress(stage):
+        asyncio.current_task().cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await AuditOrchestrator(AuditConfig(max_pages=2)).run(
+            ROOT, 1, progress=cancel_progress
+        )

@@ -42,6 +42,9 @@ async def main():
         BotCommand(command="history", description="История"),
         BotCommand(command="compare", description="Сравнить два аудита"),
         BotCommand(command="drift", description="Дрейф конфигурации"),
+        BotCommand(command="pdf", description="Скачать PDF"),
+        BotCommand(command="export", description="Экспорт md/json"),
+        BotCommand(command="lang", description="Язык отчёта ru/en"),
         BotCommand(command="help", description="Помощь"),
         BotCommand(command="cancel", description="Отменить"),
     ])

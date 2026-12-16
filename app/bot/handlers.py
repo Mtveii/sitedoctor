@@ -1,7 +1,10 @@
 import asyncio
 import html
 import logging
+import os
+import tempfile
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 
 from aiogram import F, Router
@@ -13,6 +16,9 @@ from app.audit.orchestrator import AuditOrchestrator
 from app.audit.url_validator import URLValidator
 from app.bot.keyboards import AUDIT_KEYBOARD, MAIN_MENU
 from app.core.config import AppConfig
+from app.reports.exporters import build_json, build_markdown
+from app.reports.fixes import build_fixes
+from app.reports.pdf_report import build_pdf
 from app.services.audit_service import AuditService
 from app.services.report_service import ReportService
 
@@ -23,6 +29,16 @@ _COOLDOWN_SECONDS = 20
 _TELEGRAM_MAX_LEN = 4000
 _last_audit: dict[int, float] = {}
 _active_tasks: dict[int, asyncio.Task] = {}
+_user_language: dict[int, str] = {}
+_DEFAULT_LANGUAGE = os.getenv("REPORT_LANGUAGE", "ru").lower()[:2]
+
+
+def _lang(user_id: int) -> str:
+    return _user_language.get(user_id, _DEFAULT_LANGUAGE if _DEFAULT_LANGUAGE in ("ru", "en") else "ru")
+
+
+def _txt(user_id: int, ru: str, en: str) -> str:
+    return ru if _lang(user_id) == "ru" else en
 
 
 async def _send_html_chunks(message: Message, text: str, reply_markup=None) -> None:
@@ -46,10 +62,12 @@ async def _send_html_chunks(message: Message, text: str, reply_markup=None) -> N
 
     for idx, chunk in enumerate(chunks):
         markup = reply_markup if idx == len(chunks) - 1 else None
-        await message.answer(chunk, reply_markup=markup, parse_mode="HTML")
+        marker = f"<b>Часть {idx + 1}/{len(chunks)}</b>\n" if len(chunks) > 1 else ""
+        await message.answer(marker + chunk, reply_markup=markup, parse_mode="HTML")
 
 
-def _format_summary_report(validated: str, result: dict) -> str:
+def _format_summary_report(validated: str, result: dict, user_id: int | None = None) -> str:
+    uid = user_id or 0
     safe_url = html.escape(validated)
     score_data = result.get("scores", {})
     scores = score_data.get("scores", {})
@@ -287,10 +305,10 @@ def _format_summary_report(validated: str, result: dict) -> str:
         a11y_text = ""
 
     return (
-        f"🩺 <b>SiteDoctor — отчёт</b>\n\n"
-        f"Сайт: <code>{safe_url}</code>\n"
-        f"Общий результат: <b>{overall_text}{overall_suffix}</b>\n"
-        f"Покрытие проверок: <b>{score_data.get('coverage_percent', 0)}%</b>; "
+        f"🩺 <b>{_txt(uid, 'SiteDoctor — отчёт', 'SiteDoctor — report')}</b>\n\n"
+        f"{_txt(uid, 'Сайт', 'Site')}: <code>{safe_url}</code>\n"
+        f"{_txt(uid, 'Общий результат', 'Overall score')}: <b>{overall_text}{overall_suffix}</b>\n"
+        f"{_txt(uid, 'Покрытие проверок', 'Coverage')}: <b>{score_data.get('coverage_percent', 0)}%</b>; "
         f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n\n"
         f"⚡ Производительность: {display_score('performance')}\n"
         f"📱 Мобильная версия: {display_score('mobile')}\n"
@@ -301,8 +319,10 @@ def _format_summary_report(validated: str, result: dict) -> str:
         f"⚙️ Оптимизация: {display_score('optimization')}\n\n"
         f"📈 {html.escape(vitals_text)}\n"
         + (
-            "🔍 Основные замечания:\n" + "\n".join(findings[:5]) + "\n\n"
-            + "🛡 Проверенные риски:\n" + "\n".join(vuln_text) + "\n\n"
+            _txt(uid, "🔍 Основные замечания:\n", "🔍 Key findings:\n")
+            + "\n".join(findings[:5]) + "\n\n"
+            + _txt(uid, "🛡 Проверенные риски:\n", "🛡 Checked risks:\n")
+            + "\n".join(vuln_text) + "\n\n"
             + f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
             + f"🎞 Анимации: {html.escape(animation_text)}\n"
             + f"🔐 Утечки данных: {html.escape(leak_text)}\n"
@@ -371,7 +391,7 @@ async def _run_and_send_audit(message: Message, validated: str) -> None:
         except Exception as db_err:
             logger.warning("Failed to save audit for %s: %s", user_id, db_err)
 
-        text = _format_summary_report(validated, result)
+        text = _format_summary_report(validated, result, user_id)
         await _send_html_chunks(message, text, reply_markup=AUDIT_KEYBOARD)
     except asyncio.CancelledError:
         try:
@@ -436,14 +456,23 @@ async def cmd_report(message: Message):
             reply_markup=MAIN_MENU,
         )
         return
-    text = _format_summary_report(latest["url"], latest["result"])
+    text = _format_summary_report(
+        latest["url"], latest["result"], message.from_user.id
+    )
     await _send_html_chunks(message, text, reply_markup=AUDIT_KEYBOARD)
 
 
 @router.message(F.text == "📜 История")
 @router.message(Command("history"))
-async def cmd_history(message: Message):
-    items = await AuditService.get_history_for_user(message.from_user.id, limit=10)
+async def cmd_history(message: Message, command: CommandObject):
+    try:
+        page = max(1, int((command.args or "1").split()[0]))
+    except (ValueError, IndexError):
+        page = 1
+    per_page = 10
+    items = await AuditService.get_history_for_user(
+        message.from_user.id, limit=per_page, offset=(page - 1) * per_page
+    )
     if not items:
         await message.answer(
             "📜 История проверок пока пуста. Запустите первый аудит командой /audit.",
@@ -451,11 +480,22 @@ async def cmd_history(message: Message):
         )
         return
 
-    lines = ["📜 <b>Последние проверки:</b>\n"]
-    for idx, item in enumerate(items, 1):
+    blocks = "▁▂▃▄▅▆▇█"
+    scores = [
+        item["overall_score"] for item in reversed(items)
+        if isinstance(item.get("overall_score"), (int, float))
+    ]
+    spark = "".join(
+        blocks[min(7, max(0, int(score / 100 * 7)))] for score in scores
+    )
+    lines = [f"📜 <b>История проверок</b> (страница {page})\n"]
+    if spark:
+        lines.append(f"Динамика: <code>{spark}</code>\n")
+    for idx, item in enumerate(items, (page - 1) * per_page + 1):
         score = f"{item['overall_score']:.1f}/100" if isinstance(item.get("overall_score"), (int, float)) else "н/д"
         dt = item["completed_at"].strftime("%d.%m %H:%M") if item.get("completed_at") else "—"
         lines.append(f"{idx}. <code>{html.escape(item['url'])}</code> — <b>{score}</b> ({dt})")
+    lines.append(f"\nСтраница {page + 1}: /history {page + 1}")
     await message.answer("\n".join(lines), reply_markup=MAIN_MENU, parse_mode="HTML")
 
 
@@ -481,6 +521,15 @@ async def cmd_compare(message: Message):
         sign = "+" if diff > 0 else ""
         return f"{a} → {b} ({sign}{diff})"
 
+    def bar_delta(a, b) -> str:
+        if not isinstance(a, (int, float)) or not isinstance(b, (int, float)):
+            return ""
+        diff = b - a
+        if abs(diff) < 0.5:
+            return " ="
+        count = min(5, max(1, int(abs(diff) // 5) + 1))
+        return (" ↑" if diff > 0 else " ↓") + "▮" * count
+
     labels = {
         "performance": "⚡ Производительность",
         "seo": "🔎 SEO",
@@ -499,8 +548,10 @@ async def cmd_compare(message: Message):
     p_sec = prev_scores.get("scores", {}) or {}
     c_sec = curr_scores.get("scores", {}) or {}
     for key, title in labels.items():
-        lines.append(f"{title}: {fmt_delta(p_sec.get(key), c_sec.get(key))}")
-    await message.answer("\n".join(lines), reply_markup=MAIN_MENU, parse_mode="HTML")
+        old, new = p_sec.get(key), c_sec.get(key)
+        lines.append(f"{title}: {fmt_delta(old, new)}{bar_delta(old, new)}")
+    lines.append("\nКонфигурацию: /drift")
+    await _send_html_chunks(message, "\n".join(lines), reply_markup=MAIN_MENU)
 
 
 @router.message(Command("drift"))
@@ -586,6 +637,66 @@ async def btn_download_report(message: Message):
     filename = f"sitedoctor_{host}.txt"
     doc = BufferedInputFile(report_text.encode("utf-8"), filename=filename)
     await message.answer_document(doc, caption=f"📄 Отчёт для {latest['url']}")
+
+
+@router.message(Command("pdf"))
+async def cmd_pdf(message: Message):
+    latest = await AuditService.get_latest_for_user(message.from_user.id)
+    if not latest or not latest.get("result"):
+        await message.answer("Нет сохранённого отчёта для PDF.", reply_markup=MAIN_MENU)
+        return
+    fixes = build_fixes(latest["result"])
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as handle:
+        path = handle.name
+    try:
+        if not build_pdf(latest["result"], path, fixes):
+            await message.answer("Не удалось сформировать PDF.", reply_markup=MAIN_MENU)
+            return
+        host = urlparse(latest["url"]).hostname or "site"
+        document = BufferedInputFile(
+            Path(path).read_bytes(), filename=f"sitedoctor_{host}.pdf"
+        )
+        await message.answer_document(
+            document, caption=f"📄 PDF для {latest['url']}\nТXT доступен кнопкой «Скачать отчёт»."
+        )
+    finally:
+        Path(path).unlink(missing_ok=True)
+
+
+@router.message(Command("export"))
+async def cmd_export(message: Message, command: CommandObject):
+    fmt = (command.args or "md").strip().lower()
+    if fmt not in {"md", "markdown", "json"}:
+        await message.answer("Формат: /export md или /export json", reply_markup=MAIN_MENU)
+        return
+    latest = await AuditService.get_latest_for_user(message.from_user.id)
+    if not latest or not latest.get("result"):
+        await message.answer("Нет сохранённого отчёта для экспорта.", reply_markup=MAIN_MENU)
+        return
+    fixes = build_fixes(latest["result"])
+    payload = (
+        build_json(latest["result"], fixes)
+        if fmt == "json"
+        else build_markdown(latest["result"], fixes)
+    )
+    suffix = "json" if fmt == "json" else "md"
+    host = urlparse(latest["url"]).hostname or "site"
+    document = BufferedInputFile(
+        payload.encode("utf-8"), filename=f"sitedoctor_{host}.{suffix}"
+    )
+    await message.answer_document(document, caption=f"📦 Экспорт {suffix.upper()}")
+
+
+@router.message(Command("lang"))
+async def cmd_lang(message: Message, command: CommandObject):
+    value = (command.args or "").strip().lower()
+    if value not in {"ru", "en"}:
+        await message.answer(
+            f"Текущий язык: {_lang(message.from_user.id)}. Использование: /lang ru|en"
+        )
+        return
+    _user_language[message.from_user.id] = value
+    await message.answer(f"Язык отчёта: {value}", reply_markup=MAIN_MENU)
 
 
 @router.message(F.text == "📊 Подробный отчёт")
