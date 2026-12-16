@@ -206,6 +206,32 @@ class TextReportGenerator:
         if ai_summary:
             lines.extend(["", "--- AI Summary ---", str(ai_summary)])
 
+        content_metrics = quality.get("content_metrics") or {}
+        if content_metrics:
+            diversity = content_metrics.get("lexical_diversity") or {}
+            language = content_metrics.get("language") or {}
+            headings = content_metrics.get("headings") or {}
+            cliches = content_metrics.get("cliches") or {}
+            readability = content_metrics.get("readability") or {}
+            lines.extend(["", "--- Content Metrics ---"])
+            lines.append(
+                f"Words: {diversity.get('words', 'N/A')}; "
+                f"unique ratio: {diversity.get('unique_ratio', 'N/A')}"
+            )
+            lines.append(
+                f"Language: {language.get('dominant', 'N/A')}; "
+                f"mixed: {language.get('mixed', 'N/A')}"
+            )
+            lines.append(
+                f"Headings: h1={headings.get('h1_count', 'N/A')}, "
+                f"skips={len(headings.get('skips') or [])}"
+            )
+            lines.append(
+                f"Clichés: en={cliches.get('en', 'N/A')}, ru={cliches.get('ru', 'N/A')}; "
+                f"avg sentence: {readability.get('avg_sentence_length', 'N/A')}"
+            )
+            lines.append(content_metrics.get("disclaimer", ""))
+
         if quality:
             design_findings = (quality.get("design", {}) or {}).get("findings", []) or []
             opt_findings = (quality.get("optimization", {}) or {}).get("findings", []) or []

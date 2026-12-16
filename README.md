@@ -33,7 +33,7 @@ SiteDoctor — Telegram-бот для первичной технической 
 | Дизайн и доступность | Статически: `lang`, `<title>`, landmarks, ARIA-роли, `tabindex`, skip-link, подписи полей, доступные имена, `alt`, автовоспроизведение, `prefers-reduced-motion`, `transition: all`. При `BROWSER_AUDIT_ENABLED=true`: DOM после JS, контраст WCAG AA, фокус, скриншоты | По умолчанию только статический разбор (`confidence=low`); контраст и реальные тач-цели требуют браузера и установленного Chromium |
 | CSS-анимации | CSS-декларации `animation`/`transition`, `@keyframes` и наличие правила reduced motion | Проверяется только доступный статический CSS. Счётчик деклараций не равен числу одновременно видимых анимаций |
 | Оптимизация | Блокирующие внешние скрипты, число тегов ресурсов, размер HTML и размеры изображений | Это статические признаки; динамические запросы, изображения и полный вес страницы не измеряются |
-| Текстовые сигналы | Плейсхолдеры, явные фразы-маркеры, точные повторы и частые общие рекламные формулировки | Это не детектор ИИ и не доказательство происхождения текста; сигналы не входят напрямую в общий балл |
+| Текстовые сигналы | Плейсхолдеры, AI-маркеры, повторы, клише EN/RU; лексическое разнообразие, язык текста, иерархия заголовков, dev-комментарии и контакты, читаемость | Метрики измеримы, но это не детектор ИИ и не проверка орфографии; не входят напрямую в общий балл |
 | Возможные утечки в HTML | Известные форматы некоторых ключей и токенов, секретоподобные присваивания, заполненные password-поля и чувствительные комментарии | Анализируется полученный HTML; внешние JS-бандлы сканируются только при `DEEP_PROBE_ENABLED=true`. Значения совпадений не включаются в отчёт |
 | Заголовки безопасности | CSP (директивы, `unsafe-inline`/`unsafe-eval`, `default-src`, `frame-ancestors`), HSTS (`max-age`, `includeSubDomains`, `preload`), X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy, COOP/COEP/CORP, Expect-CT, CORS и атрибуты cookie; смешанное содержимое в HTML/inline CSS | Проверяются значения, а не только наличие. Находки имеют severity/evidence/confidence; только прямо наблюдаемые high-confidence finding попадают в `vulnerabilities` |
 | Окружение и конфигурация | Баннеры версий (`Server`, `X-Powered-By` и др.), фингерпринт стека по HTML/cookie, debug-страницы, EOL-версии из офлайн-таблицы, открытые `.env`/`.git`/`docker-compose` при `DEEP_PROBE_ENABLED=true`, секреты в JS/source maps | Переменные окружения напрямую недоступны: это косвенные признаки с меткой confidence. Значения найденных секретов не выводятся |
@@ -218,8 +218,8 @@ app/
   (audit/)     tls_checker, port_checker, infra_checker, env_fingerprint,
                config_probe, asset_scan, drift, security_headers,
                seo_parsers, seo_analysis, performance_metrics,
-               a11y_checker, browser_checker — транспорт, SEO, безопасность,
-               доступность, производительность и OSINT
+               a11y_checker, browser_checker, content_quality — транспорт,
+               SEO, безопасность, доступность, контент и OSINT
   database/    модели SQLAlchemy и инициализация базы
 migrations/   SQL-миграции (config_field_history)
   reports/     генерация текстового отчёта
