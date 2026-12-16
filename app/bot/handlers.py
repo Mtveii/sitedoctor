@@ -276,6 +276,15 @@ def _format_summary_report(validated: str, result: dict) -> str:
         if result.get("asset_scan")
         else "Внешние JavaScript-бандлы не сканируются."
     )
+    a11y_data = result.get("a11y") or {}
+    if a11y_data:
+        static_count = len((a11y_data.get("static") or {}).get("findings") or [])
+        a11y_text = (
+            f"\n♿ Доступность: {a11y_data.get('mode')} "
+            f"({a11y_data.get('confidence')}), замечаний: {static_count}."
+        )
+    else:
+        a11y_text = ""
 
     return (
         f"🩺 <b>SiteDoctor — отчёт</b>\n\n"
@@ -291,18 +300,25 @@ def _format_summary_report(validated: str, result: dict) -> str:
         f"🎨 Дизайн и доступность: {display_score('design')}\n"
         f"⚙️ Оптимизация: {display_score('optimization')}\n\n"
         f"📈 {html.escape(vitals_text)}\n"
-        f"🔍 Основные замечания:\n" + "\n".join(findings[:5]) + "\n\n"
-        "🛡 Проверенные риски:\n" + "\n".join(vuln_text) + "\n\n"
-        f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
-        f"🎞 Анимации: {html.escape(animation_text)}\n"
-        f"🔐 Утечки данных: {html.escape(leak_text)}\n"
-        f"🎨 Дизайн/оптимизация:\n{quality_findings_text}"
-        f"{env_line}"
-        f"{ai_block}\n\n"
-        "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
-        "мобильная адаптация оценивается по viewport, "
-        "а не по браузерному рендерингу. Это пассивная проверка, не полный "
-        f"пентест; {asset_note}"
+        + (
+            "🔍 Основные замечания:\n" + "\n".join(findings[:5]) + "\n\n"
+            + "🛡 Проверенные риски:\n" + "\n".join(vuln_text) + "\n\n"
+            + f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
+            + f"🎞 Анимации: {html.escape(animation_text)}\n"
+            + f"🔐 Утечки данных: {html.escape(leak_text)}\n"
+            + f"🎨 Дизайн/оптимизация:\n{quality_findings_text}"
+            + f"{env_line}"
+            + f"{a11y_text}"
+            + f"{ai_block}\n\n"
+            + "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
+            + (
+                "мобильная адаптация оценивается по статическим признакам"
+                if not (a11y_data.get("browser") or {}).get("findings")
+                else "мобильная адаптация проверялась в браузере"
+            )
+            + ". Это пассивная проверка, не полный "
+            + f"пентест; {asset_note}"
+        )
     )
 
 

@@ -5,8 +5,12 @@ import asyncio
 from typing import Any
 from urllib.parse import urlparse
 
+from bs4 import BeautifulSoup
+
 from app.ai.summarizer import AISummarizer
+from app.audit.a11y_checker import analyze_static_a11y, analyze_static_mobile
 from app.audit.asset_scan import scan_client_assets
+from app.audit.browser_checker import audit_with_browser
 from app.audit.config_probe import probe_config_files
 from app.audit.crawler import Crawler, find_broken_internal_links
 from app.audit.env_fingerprint import analyze_environment
@@ -112,6 +116,41 @@ class AuditOrchestrator:
 
         quality_result = seo_result.pop("quality", None)
 
+        await notify("♿ Проверяю доступность и адаптивность...")
+        root_soup = (
+            BeautifulSoup(root_page.text or "", "html.parser")
+            if root_page is not None else None
+        )
+        static_a11y = (
+            analyze_static_a11y(root_soup)
+            if root_soup is not None
+            else {"findings": [], "confidence": "low", "note": "нет HTML для разбора"}
+        )
+        static_mobile = (
+            analyze_static_mobile(root_soup)
+            if root_soup is not None
+            else {"findings": [], "confidence": "low"}
+        )
+        a11y: dict[str, Any] = {
+            "static": static_a11y,
+            "mobile_static": static_mobile,
+            "browser": None,
+            "mode": "static-only",
+            "confidence": "low",
+        }
+        if self.config.browser_audit_enabled:
+            browser_result = await audit_with_browser(
+                validated_url,
+                timeout_seconds=self.config.browser_timeout_seconds,
+                screenshots=self.config.screenshots_enabled,
+            )
+            a11y["browser"] = browser_result
+            if browser_result.get("error") is None:
+                a11y["mode"] = "browser"
+                a11y["confidence"] = "high"
+            else:
+                a11y["note"] = browser_result["error"]
+
         await notify("🛡 Анализирую заголовки и признаки утечки...")
         vuln_result = VulnerabilityMonitor.check(
             validated_url, http_result, pages=pages
@@ -167,6 +206,7 @@ class AuditOrchestrator:
             "technical": technical_result,
             "vulnerabilities": vuln_result,
             "quality": quality_result,
+            "a11y": a11y,
             "environment": env_result,
             "config_probe": config_probe_result,
             "asset_scan": asset_scan_result,

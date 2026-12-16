@@ -173,6 +173,35 @@ class TextReportGenerator:
         for item in (asset_scan.get("findings") or [])[:10]:
             lines.append(f"[ASSET_SECRET] {item.get('type')} @ {item.get('source')}")
 
+        a11y = data.get("a11y") or {}
+        if a11y:
+            lines.extend(["", "--- Accessibility & Rendering ---"])
+            lines.append(
+                f"Mode: {a11y.get('mode', 'N/A')}; confidence={a11y.get('confidence', 'N/A')}"
+            )
+            static_a11y = a11y.get("static") or {}
+            for item in (static_a11y.get("findings") or [])[:10]:
+                lines.append(f"[A11Y] {item.get('selector')}: {item.get('issue')}")
+            mobile = a11y.get("mobile_static") or {}
+            for item in (mobile.get("findings") or [])[:5]:
+                lines.append(f"[MOBILE] {item.get('issue')}")
+            browser = a11y.get("browser") or {}
+            if browser.get("error"):
+                lines.append(f"Browser check unavailable: {browser['error']}")
+            elif browser:
+                lines.append(
+                    f"Browser: DOM nodes={browser.get('dom_nodes', 'N/A')}, "
+                    f"JS errors={len(browser.get('js_errors') or [])}, "
+                    f"findings={len(browser.get('findings') or [])}"
+                )
+                for item in (browser.get("findings") or [])[:10]:
+                    lines.append(
+                        f"[BROWSER/{item.get('source')}] "
+                        f"{item.get('selector')}: {item.get('issue')}"
+                    )
+                for path in (browser.get("screenshots") or []):
+                    lines.append(f"Screenshot: {path}")
+
         ai_summary = data.get("ai_summary")
         if ai_summary:
             lines.extend(["", "--- AI Summary ---", str(ai_summary)])

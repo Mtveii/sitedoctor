@@ -31,6 +31,18 @@ class AuditConfig(BaseModel):
         default=os.getenv("DEEP_PROBE_ENABLED", "").lower() in {"1", "true", "yes"},
         description="Opt-in for configuration file probes and client asset secret scans",
     )
+    browser_audit_enabled: bool = Field(
+        default=os.getenv("BROWSER_AUDIT_ENABLED", "").lower() in {"1", "true", "yes"},
+        description="Opt-in for headless browser accessibility checks",
+    )
+    screenshots_enabled: bool = Field(
+        default=os.getenv("SCREENSHOTS_ENABLED", "").lower() in {"1", "true", "yes"},
+        description="Save desktop/mobile screenshots during browser audit",
+    )
+    browser_timeout_seconds: int = Field(
+        default=int(os.getenv("BROWSER_TIMEOUT_SECONDS", "30")),
+        description="Timeout for the headless browser audit",
+    )
 
 class SecurityConfig(BaseModel):
     allowed_schemes: List[str] = ["http", "https"]
