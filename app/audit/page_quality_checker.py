@@ -10,8 +10,8 @@ import httpx
 from bs4 import BeautifulSoup, Comment, Tag
 
 from app.audit.content_quality import analyze_content_quality
-from app.core.security import URLValidationError
 from app.audit.url_validator import URLValidator
+from app.core.security import URLValidationError
 
 MAX_STYLESHEETS = 8
 MAX_STYLESHEET_BYTES = 128 * 1024

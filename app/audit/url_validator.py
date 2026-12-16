@@ -1,5 +1,4 @@
 """Secure URL validation for audit requests."""
-from urllib.parse import urlparse
 from app.core.security import SecurityValidator, URLValidationError
 
 

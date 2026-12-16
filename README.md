@@ -194,8 +194,12 @@ cd sitedoctor
 Из корня проекта запустите:
 
 ```bash
+ruff check .
 pytest -q
 ```
+
+CI (GitHub Actions) выполняет `ruff check .`, `pytest -q` и сборку Docker-образа.
+Правила линтера находятся в `ruff.toml`; конфигурация pytest — в `pytest.ini`.
 
 ## Docker
 

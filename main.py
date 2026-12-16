@@ -18,8 +18,9 @@ if os.path.exists(env_path):
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.types import BotCommand
-from app.core.config import AppConfig
+
 from app.bot.handlers import router
+from app.core.config import AppConfig
 from app.database.session import init_database
 
 logging.basicConfig(level=logging.INFO)

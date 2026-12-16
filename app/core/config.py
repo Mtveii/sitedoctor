@@ -1,6 +1,8 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List
 import os
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
+
 
 class BotConfig(BaseModel):
     token: str = Field(default=os.getenv("BOT_TOKEN", ""), description="Telegram bot token")

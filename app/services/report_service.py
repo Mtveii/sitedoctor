@@ -1,4 +1,5 @@
-from typing import Dict, Any
+from typing import Any, Dict
+
 from app.reports.text_report_generator import TextReportGenerator
 
 

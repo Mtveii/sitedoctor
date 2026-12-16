@@ -2,14 +2,15 @@
 import re
 from typing import Any
 
+from app.audit.http_checker import FetchedPage, safe_fetch
+from app.audit.page_utils import select_root_page
+
 
 def _directive(cache_control: str, name: str) -> str | None:
     match = re.search(
         rf"(?:^|,)\s*{re.escape(name)}\s*=\s*([^,;\s]+)", cache_control
     )
     return match.group(1) if match else None
-from app.audit.http_checker import FetchedPage, safe_fetch
-from app.audit.page_utils import select_root_page
 
 
 class TechnicalChecker:

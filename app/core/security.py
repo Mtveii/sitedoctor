@@ -1,9 +1,7 @@
 """SSRF protection and URL security validation."""
 import ipaddress
 import socket
-import re
 from urllib.parse import urlparse, urlunparse
-from typing import Optional, Tuple
 
 
 class URLValidationError(Exception):

@@ -1,4 +1,5 @@
 import pytest
+
 from app.core.security import SecurityValidator, URLValidationError
 
 

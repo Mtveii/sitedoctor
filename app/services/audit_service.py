@@ -1,6 +1,6 @@
 """Persistence service for audits, history, and comparisons."""
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
 from sqlalchemy import desc, select

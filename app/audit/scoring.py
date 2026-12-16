@@ -1,5 +1,5 @@
 """Scoring engine based on real audit results."""
-from typing import Dict, Any
+from typing import Any, Dict
 
 SCORING_WEIGHTS = {
     "performance": 0.25,

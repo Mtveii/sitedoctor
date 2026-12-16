@@ -1,6 +1,8 @@
 """Mobile adaptation basic checks via HTML inspection."""
 from typing import Any
+
 from bs4 import BeautifulSoup
+
 from app.audit.http_checker import FetchedPage, safe_fetch
 from app.audit.page_utils import select_root_page
 

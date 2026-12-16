@@ -149,8 +149,8 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         )
     if vuln.get("leaks"):
         vuln_text.append("ℹ️ Информация о заголовках сервера:")
-        for l in vuln.get("leaks", [])[:2]:
-            vuln_text.append(f"  • {html.escape(str(l))}")
+        for leak in vuln.get("leaks", [])[:2]:
+            vuln_text.append(f"  • {html.escape(str(leak))}")
     if not vuln_text:
         vuln_text.append("Отмеченных проблем в проверенных пунктах нет.")
 
