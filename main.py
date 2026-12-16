@@ -19,9 +19,11 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.types import BotCommand
 
-from app.bot.handlers import router
+from app.bot.handlers import router, set_audit_queue
 from app.core.config import AppConfig
 from app.database.session import init_database
+from app.services.audit_queue import AuditQueue
+from app.services.monitor import monitor_loop
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -35,6 +37,15 @@ async def main():
     bot = Bot(token=config.bot.token, default=DefaultBotProperties(parse_mode="HTML"))
     dp = Dispatcher()
     dp.include_router(router)
+    queue = AuditQueue(config.audit.worker_count)
+    if config.audit.worker_pool_enabled:
+        await queue.start()
+    set_audit_queue(queue)
+    monitor_task = (
+        asyncio.create_task(monitor_loop(bot, config))
+        if config.audit.monitor_enabled
+        else None
+    )
 
     await bot.set_my_commands([
         BotCommand(command="start", description="Запуск и приветствие"),
@@ -54,6 +65,9 @@ async def main():
         logger.info("Starting SiteDoctor bot...")
         await dp.start_polling(bot)
     finally:
+        if monitor_task is not None:
+            monitor_task.cancel()
+        await queue.stop()
         await bot.session.close()
 
 if __name__ == "__main__":

@@ -158,6 +158,10 @@ cd sitedoctor
 | `BROWSER_AUDIT_ENABLED` | Нет | Включить headless-браузер для доступности и рендеринга; по умолчанию `false` |
 | `SCREENSHOTS_ENABLED` | Нет | Сохранять desktop/mobile-скриншоты при браузерном аудите; по умолчанию `false` |
 | `BROWSER_TIMEOUT_SECONDS` | Нет | Таймаут браузерного аудита; по умолчанию `30` |
+| `WORKER_POOL_ENABLED` / `WORKER_COUNT` | Нет | Фоновый пул аудитов и число воркеров; по умолчанию `false` / `4` |
+| `AUDIT_CACHE_TTL` | Нет | TTL кэша одинаковых URL в секундах; по умолчанию `600` |
+| `MAX_AUDITS_PER_HOUR` | Нет | Почасовая квота аудитов на пользователя; по умолчанию `10` |
+| `MONITOR_ENABLED` / `MONITOR_INTERVAL_HOURS` | Нет | Периодическая перепроверка и алерты о дрейфе; по умолчанию `false` / `24` |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `COSMO_API_KEY`, `COSMO_API_URL` | Нет | Параметры LLM-провайдеров; при наличии ключа добавляют краткий AI-отчёт к результату аудита |
 
 В `.env` указывайте значения в формате `NAME=value`, без публикации файла. Не вставляйте токены в README, логи, скриншоты или сообщения об ошибках.
@@ -203,7 +207,7 @@ CI (GitHub Actions) выполняет `ruff check .`, `pytest -q` и сборк
 
 ## Docker
 
-`Dockerfile` собирает образ Python и запускает `python main.py`. Для сборки:
+`Dockerfile` — многоступенчатая сборка: зависимости ставятся в builder, рантайм запускается от непривилегированного пользователя `appuser` с healthcheck. Для сборки:
 
 ```bash
 docker build -t sitedoctor .
@@ -222,16 +226,16 @@ app/
                URL, HTTP/TLS, SEO, производительности, мобильной разметки,
                технических заголовков и качества страницы
   bot/         обработчики Telegram и клавиатуры
-  core/        конфигурация, URL/security-валидация и версионирование снапшотов
+  core/        конфигурация, URL/security-валидация, метрики и версионирование
   (audit/)     tls_checker, port_checker, infra_checker, env_fingerprint,
                config_probe, asset_scan, drift, security_headers,
                seo_parsers, seo_analysis, performance_metrics,
                a11y_checker, browser_checker, content_quality — транспорт,
                SEO, безопасность, доступность, контент и OSINT
   database/    модели SQLAlchemy и инициализация базы
-migrations/   SQL-миграции (config_field_history)
+migrations/   SQL-миграции (config_field_history, audit_pages/findings)
   reports/     текстовый/PDF-отчёты, топ-исправления, экспорт md/json
-  services/    сервисный слой
+  services/    сервисный слой (audit_cache, audit_queue, monitor)
 tests/
   unit/        модульные тесты
 main.py        запуск бота и long polling

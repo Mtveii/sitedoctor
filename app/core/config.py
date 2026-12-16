@@ -45,6 +45,30 @@ class AuditConfig(BaseModel):
         default=int(os.getenv("BROWSER_TIMEOUT_SECONDS", "30")),
         description="Timeout for the headless browser audit",
     )
+    worker_pool_enabled: bool = Field(
+        default=os.getenv("WORKER_POOL_ENABLED", "").lower() in {"1", "true", "yes"},
+        description="Run audits in a bounded worker pool",
+    )
+    worker_count: int = Field(
+        default=int(os.getenv("WORKER_COUNT", "4")),
+        description="Number of background audit workers",
+    )
+    cache_ttl_seconds: int = Field(
+        default=int(os.getenv("AUDIT_CACHE_TTL", "600")),
+        description="TTL for identical URL audit results",
+    )
+    max_audits_per_hour: int = Field(
+        default=int(os.getenv("MAX_AUDITS_PER_HOUR", "10")),
+        description="Per-user hourly audit quota",
+    )
+    monitor_enabled: bool = Field(
+        default=os.getenv("MONITOR_ENABLED", "").lower() in {"1", "true", "yes"},
+        description="Enable periodic rechecks and drift alerts",
+    )
+    monitor_interval_hours: int = Field(
+        default=int(os.getenv("MONITOR_INTERVAL_HOURS", "24")),
+        description="How often monitored sites are rechecked",
+    )
 
 class SecurityConfig(BaseModel):
     allowed_schemes: List[str] = ["http", "https"]

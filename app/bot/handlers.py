@@ -19,6 +19,8 @@ from app.core.config import AppConfig
 from app.reports.exporters import build_json, build_markdown
 from app.reports.fixes import build_fixes
 from app.reports.pdf_report import build_pdf
+from app.services.audit_cache import AuditCache
+from app.services.audit_queue import AuditQueue
 from app.services.audit_service import AuditService
 from app.services.report_service import ReportService
 
@@ -30,7 +32,15 @@ _TELEGRAM_MAX_LEN = 4000
 _last_audit: dict[int, float] = {}
 _active_tasks: dict[int, asyncio.Task] = {}
 _user_language: dict[int, str] = {}
+_audit_counts: dict[int, tuple[int, float]] = {}
+_audit_cache = AuditCache(AppConfig().audit.cache_ttl_seconds)
+_audit_queue: AuditQueue | None = None
 _DEFAULT_LANGUAGE = os.getenv("REPORT_LANGUAGE", "ru").lower()[:2]
+
+
+def set_audit_queue(queue: AuditQueue | None) -> None:
+    global _audit_queue
+    _audit_queue = queue
 
 
 def _lang(user_id: int) -> str:
@@ -342,6 +352,18 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
     )
 
 
+def _rate_limited(user_id: int) -> bool:
+    limit = AppConfig().audit.max_audits_per_hour
+    count, started = _audit_counts.get(user_id, (0, time.monotonic()))
+    if time.monotonic() - started >= 3600:
+        count, started = 0, time.monotonic()
+    if count >= limit:
+        _audit_counts[user_id] = (count, started)
+        return True
+    _audit_counts[user_id] = (count + 1, started)
+    return False
+
+
 async def _run_and_send_audit(message: Message, validated: str) -> None:
     user_id = message.from_user.id
     now = time.monotonic()
@@ -352,6 +374,22 @@ async def _run_and_send_audit(message: Message, validated: str) -> None:
         return
     if user_id in _active_tasks and not _active_tasks[user_id].done():
         await message.answer("⏳ Предыдущая проверка ещё выполняется. Отправьте /cancel для отмены.", reply_markup=MAIN_MENU)
+        return
+    if _rate_limited(user_id):
+        await message.answer(
+            f"⏳ Лимит {AppConfig().audit.max_audits_per_hour} аудитов в час исчерпан.",
+            reply_markup=MAIN_MENU,
+        )
+        return
+
+    cached = _audit_cache.get(validated)
+    if cached is not None:
+        await _send_html_chunks(
+            message,
+            _format_summary_report(validated, cached, user_id)
+            + "\n\n(результат из кэша)",
+            reply_markup=AUDIT_KEYBOARD,
+        )
         return
 
     _last_audit[user_id] = now
@@ -369,9 +407,16 @@ async def _run_and_send_audit(message: Message, validated: str) -> None:
             pass
 
     orchestrator = AuditOrchestrator()
-    task = asyncio.create_task(
-        asyncio.wait_for(orchestrator.run(validated, user_id, progress=progress), timeout=120)
+
+    async def run_audit():
+        return await orchestrator.run(validated, user_id, progress=progress)
+
+    submission = (
+        _audit_queue.submit(run_audit)
+        if _audit_queue is not None
+        else run_audit()
     )
+    task = asyncio.create_task(asyncio.wait_for(submission, timeout=120))
     _active_tasks[user_id] = task
 
     try:
@@ -391,6 +436,7 @@ async def _run_and_send_audit(message: Message, validated: str) -> None:
         except Exception as db_err:
             logger.warning("Failed to save audit for %s: %s", user_id, db_err)
 
+        _audit_cache.put(validated, result)
         text = _format_summary_report(validated, result, user_id)
         await _send_html_chunks(message, text, reply_markup=AUDIT_KEYBOARD)
     except asyncio.CancelledError:
