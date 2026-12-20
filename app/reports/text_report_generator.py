@@ -2,6 +2,10 @@
 from typing import Any, Dict
 
 
+def _fmt(value: Any, fallback: str = "N/A") -> str:
+    return fallback if value is None else str(value)
+
+
 class TextReportGenerator:
     @staticmethod
     def build_text(data: Dict[str, Any]) -> str:
@@ -18,37 +22,45 @@ class TextReportGenerator:
         lines = [
             "=== SiteDoctor Technical Audit Report ===",
             f"Site: {data.get('url', 'N/A')}",
-            f"Overall score: {scores_data.get('overall_score', 'N/A')}/100",
-            f"Coverage: {scores_data.get('coverage_percent', 0)}% ({scores_data.get('confidence', 'N/A')})",
+            f"Overall score: {_fmt(scores_data.get('overall_score'))}/100",
+            f"Coverage: {_fmt(scores_data.get('coverage_percent'), '0')}% "
+            f"({_fmt(scores_data.get('confidence'))})",
             "",
             "--- Section Scores ---",
-            f"Performance: {scores.get('performance', 'N/A')}/100",
-            f"SEO: {scores.get('seo', 'N/A')}/100",
-            f"Mobile: {scores.get('mobile', 'N/A')}/100",
-            f"Security: {scores.get('security', 'N/A')}/100",
-            f"Technical: {scores.get('technical', 'N/A')}/100",
-            f"Design & A11y: {scores.get('design', 'N/A')}/100",
-            f"Optimization: {scores.get('optimization', 'N/A')}/100",
+            f"Performance: {_fmt(scores.get('performance'))}/100",
+            f"SEO: {_fmt(scores.get('seo'))}/100",
+            f"Mobile: {_fmt(scores.get('mobile'))}/100",
+            f"Security: {_fmt(scores.get('security'))}/100",
+            f"Technical: {_fmt(scores.get('technical'))}/100",
+            f"Design & A11y: {_fmt(scores.get('design'))}/100",
+            f"Optimization: {_fmt(scores.get('optimization'))}/100",
             "",
             "--- HTTP & TLS ---",
-            f"Status: {http_data.get('status_code', 'N/A')}",
-            f"Final URL: {http_data.get('final_url', 'N/A')}",
-            f"HTTPS available: {http_data.get('https_available', 'N/A')}",
-            f"Certificate valid: {http_data.get('certificate_valid', 'N/A')}",
-            f"Certificate days remaining: {http_data.get('certificate_days_remaining', 'N/A')}",
-            f"TLS protocol / cipher: {tls.get('protocol', 'N/A')} / {tls.get('cipher', 'N/A')}",
-            f"Certificate chain: {tls.get('chain_length', 'N/A')} certs, complete={tls.get('chain_complete', 'N/A')}, self_signed={tls.get('self_signed', 'N/A')}",
-            f"Hostname match / wildcard: {tls.get('hostname_match', 'N/A')} / {tls.get('wildcard', 'N/A')}",
-            f"Redirect hops: {redirects.get('hop_count', 'N/A')}, http_to_https={redirects.get('http_to_https', 'N/A')}, loop={redirects.get('loop', 'N/A')}",
+            f"Status: {_fmt(http_data.get('status_code'))}",
+            f"Final URL: {_fmt(http_data.get('final_url'))}",
+            f"HTTPS available: {_fmt(http_data.get('https_available'))}",
+            f"Certificate valid: {_fmt(http_data.get('certificate_valid'))}",
+            f"Certificate days remaining: {_fmt(http_data.get('certificate_days_remaining'))}",
+            f"TLS protocol / cipher: {_fmt(tls.get('protocol'))} / {_fmt(tls.get('cipher'))}",
+            f"Certificate chain: {_fmt(tls.get('chain_length'))} certs, "
+            f"complete={_fmt(tls.get('chain_complete'))}, "
+            f"self_signed={_fmt(tls.get('self_signed'))}",
+            f"Hostname match / wildcard: {_fmt(tls.get('hostname_match'))} / "
+            f"{_fmt(tls.get('wildcard'))}",
+            f"Redirect hops: {_fmt(redirects.get('hop_count'))}, "
+            f"http_to_https={_fmt(redirects.get('http_to_https'))}, "
+            f"loop={_fmt(redirects.get('loop'))}",
             "",
             "--- SEO ---",
-            f"Title ({seo_data.get('title_length', 0)} chars): {seo_data.get('title') or 'N/A'}",
-            f"Meta description ({seo_data.get('meta_description_length', 0)} chars): {seo_data.get('meta_description') or 'N/A'}",
-            f"H1 count: {seo_data.get('h1_count', 0)}",
+            f"Title ({_fmt(seo_data.get('title_length'), '0')} chars): "
+            f"{seo_data.get('title') or 'N/A'}",
+            f"Meta description ({_fmt(seo_data.get('meta_description_length'), '0')} chars): "
+            f"{seo_data.get('meta_description') or 'N/A'}",
+            f"H1 count: {_fmt(seo_data.get('h1_count'), '0')}",
             f"Canonical: {seo_data.get('canonical') or 'N/A'}",
-            f"robots.txt present: {seo_data.get('robots_txt_present', 'N/A')}",
-            f"sitemap.xml present: {seo_data.get('sitemap_xml_present', 'N/A')}",
-            f"Images without alt: {seo_data.get('images_without_alt', 0)}",
+            f"robots.txt present: {_fmt(seo_data.get('robots_txt_present'))}",
+            f"sitemap.xml present: {_fmt(seo_data.get('sitemap_xml_present'))}",
+            f"Images without alt: {_fmt(seo_data.get('images_without_alt'), '0')}",
         ]
         robots_data = seo_data.get("robots") or {}
         sitemap_data = seo_data.get("sitemap") or {}
@@ -91,41 +103,41 @@ class TextReportGenerator:
             "",
             "--- Performance ---",
             (
-                f"Score: {perf_data.get('performance_score', 'N/A')}/100 "
-                f"(source={perf_data.get('score_source', 'N/A')}, "
-                f"confidence={perf_data.get('confidence', 'N/A')})"
+                f"Score: {_fmt(perf_data.get('performance_score'))}/100 "
+                f"(source={_fmt(perf_data.get('score_source'))}, "
+                f"confidence={_fmt(perf_data.get('confidence'))})"
             ),
             (
-                f"TTFB: {perf_data.get('ttfb_ms', 'N/A')} ms; "
-                f"document bytes: {perf_data.get('document_bytes', 'N/A')}; "
-                f"pages measured: {perf_data.get('pages_measured', 'N/A')}"
+                f"TTFB: {_fmt(perf_data.get('ttfb_ms'))} ms; "
+                f"document bytes: {_fmt(perf_data.get('document_bytes'))}; "
+                f"pages measured: {_fmt(perf_data.get('pages_measured'))}"
             ),
             (
-                f"Compression applied: {estimated.get('compression_applied', 'N/A')}; "
-                f"cache max-age: {estimated.get('cache_max_age', 'N/A')}; "
-                f"immutable: {estimated.get('immutable', estimated.get('cache_immutable', 'N/A'))}"
+                f"Compression applied: {_fmt(estimated.get('compression_applied'))}; "
+                f"cache max-age: {_fmt(estimated.get('cache_max_age'))}; "
+                f"immutable: {_fmt(estimated.get('immutable', estimated.get('cache_immutable')))}"
             ),
             (
-                f"Blocking scripts/styles: {render.get('blocking_script_count', 'N/A')}/"
-                f"{render.get('blocking_stylesheet_count', 'N/A')}; "
-                f"preload/preconnect: {render.get('preload_count', 'N/A')}/"
-                f"{render.get('preconnect_count', 'N/A')}"
+                f"Blocking scripts/styles: {_fmt(render.get('blocking_script_count'))}/"
+                f"{_fmt(render.get('blocking_stylesheet_count'))}; "
+                f"preload/preconnect: {_fmt(render.get('preload_count'))}/"
+                f"{_fmt(render.get('preconnect_count'))}"
             ),
             (
-                f"Images: total={images.get('total', 'N/A')}, "
-                f"modern={images.get('modern_formats', 'N/A')}, "
-                f"lazy={images.get('lazy', 'N/A')}, "
-                f"srcset={images.get('srcset', 'N/A')}"
+                f"Images: total={_fmt(images.get('total'))}, "
+                f"modern={_fmt(images.get('modern_formats'))}, "
+                f"lazy={_fmt(images.get('lazy'))}, "
+                f"srcset={_fmt(images.get('srcset'))}"
             ),
         ])
         if perf_data.get("lcp") is not None or perf_data.get("fcp") is not None:
             lines.extend([
                 "--- PageSpeed Lab vitals ---",
-                f"FCP: {perf_data.get('fcp', 'N/A')} ms",
-                f"LCP: {perf_data.get('lcp', 'N/A')} ms",
-                f"TBT: {perf_data.get('tbt', 'N/A')} ms",
-                f"CLS: {perf_data.get('cls', 'N/A')}",
-                f"Speed Index: {perf_data.get('speed_index', 'N/A')} ms",
+                f"FCP: {_fmt(perf_data.get('fcp'))} ms",
+                f"LCP: {_fmt(perf_data.get('lcp'))} ms",
+                f"TBT: {_fmt(perf_data.get('tbt'))} ms",
+                f"CLS: {_fmt(perf_data.get('cls'))}",
+                f"Speed Index: {_fmt(perf_data.get('speed_index'))} ms",
             ])
 
         vulns = vuln_data.get("vulnerabilities", []) or []
@@ -177,7 +189,7 @@ class TextReportGenerator:
         if a11y:
             lines.extend(["", "--- Accessibility & Rendering ---"])
             lines.append(
-                f"Mode: {a11y.get('mode', 'N/A')}; confidence={a11y.get('confidence', 'N/A')}"
+                f"Mode: {_fmt(a11y.get('mode'))}; confidence={_fmt(a11y.get('confidence'))}"
             )
             static_a11y = a11y.get("static") or {}
             for item in (static_a11y.get("findings") or [])[:10]:
@@ -190,7 +202,7 @@ class TextReportGenerator:
                 lines.append(f"Browser check unavailable: {browser['error']}")
             elif browser:
                 lines.append(
-                    f"Browser: DOM nodes={browser.get('dom_nodes', 'N/A')}, "
+                    f"Browser: DOM nodes={_fmt(browser.get('dom_nodes'))}, "
                     f"JS errors={len(browser.get('js_errors') or [])}, "
                     f"findings={len(browser.get('findings') or [])}"
                 )
@@ -215,20 +227,20 @@ class TextReportGenerator:
             readability = content_metrics.get("readability") or {}
             lines.extend(["", "--- Content Metrics ---"])
             lines.append(
-                f"Words: {diversity.get('words', 'N/A')}; "
-                f"unique ratio: {diversity.get('unique_ratio', 'N/A')}"
+                f"Words: {_fmt(diversity.get('words'))}; "
+                f"unique ratio: {_fmt(diversity.get('unique_ratio'))}"
             )
             lines.append(
-                f"Language: {language.get('dominant', 'N/A')}; "
-                f"mixed: {language.get('mixed', 'N/A')}"
+                f"Language: {_fmt(language.get('dominant'))}; "
+                f"mixed: {_fmt(language.get('mixed'))}"
             )
             lines.append(
-                f"Headings: h1={headings.get('h1_count', 'N/A')}, "
+                f"Headings: h1={_fmt(headings.get('h1_count'))}, "
                 f"skips={len(headings.get('skips') or [])}"
             )
             lines.append(
-                f"Clichés: en={cliches.get('en', 'N/A')}, ru={cliches.get('ru', 'N/A')}; "
-                f"avg sentence: {readability.get('avg_sentence_length', 'N/A')}"
+                f"Clichés: en={_fmt(cliches.get('en'))}, ru={_fmt(cliches.get('ru'))}; "
+                f"avg sentence: {_fmt(readability.get('avg_sentence_length'))}"
             )
             lines.append(content_metrics.get("disclaimer", ""))
 

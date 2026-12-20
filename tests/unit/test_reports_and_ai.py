@@ -1,3 +1,4 @@
+from app.audit.scoring import ScoringEngine
 from app.core.schema import SCHEMA_VERSION, get_schema_version
 from app.reports.text_report_generator import TextReportGenerator
 from app.services.report_service import ReportService
@@ -41,6 +42,22 @@ def test_build_text_report_includes_sections_and_aux_seo():
     assert "[WARNING] Missing CSP" in text
     assert "1. Add CSP header." in text
     assert TextReportGenerator.build_text(sample) == text
+
+
+def test_report_renders_unmeasured_sections_as_na():
+    scores = ScoringEngine.calculate({"http": {"status_code": None}})
+    text = TextReportGenerator.build_text({
+        "url": "https://example.org",
+        "scores": scores,
+        "performance": {"fcp": None, "lcp": 2500},
+        "http": {"certificate_days_remaining": None},
+    })
+
+    assert "None" not in text
+    assert "Overall score: N/A/100" in text
+    assert "Performance: N/A/100" in text
+    assert "Certificate days remaining: N/A" in text
+    assert "FCP: N/A ms" in text
 
 
 def test_schema_version_helper_handles_legacy_snapshots():
