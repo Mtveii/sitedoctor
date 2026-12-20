@@ -11,6 +11,28 @@ SCORING_WEIGHTS = {
     "optimization": 0.10,
 }
 
+SECTION_LABELS = {
+    "performance": "Performance (PageSpeed lab / estimate)",
+    "seo": "SEO (on-page facts)",
+    "mobile": "Mobile (viewport heuristic)",
+    "security": "Security (HTTP/TLS headers)",
+    "technical": "Technical (compression + cache)",
+    "design": "HTML structure & a11y (not visual design)",
+    "optimization": "Optimization (static HTML/CSS)",
+}
+
+SCORE_DISCLAIMER = (
+    "The overall score is a weighted average of the sections that could be measured; "
+    "it is not a rating of visual design, UX or real content quality. "
+    "Unscored sections are excluded, not treated as zero."
+)
+
+SCORE_DISCLAIMER_RU = (
+    "Общий балл — взвешенное среднее по тем разделам, которые удалось измерить; "
+    "это не оценка визуального дизайна, UX или реального качества контента. "
+    "Неоценённые разделы исключаются, а не считаются нулём."
+)
+
 
 class ScoringEngine:
     @staticmethod
@@ -108,6 +130,9 @@ class ScoringEngine:
             "scores": scores,
             "overall_score": overall_score,
             "weights": SCORING_WEIGHTS,
+            "section_labels": SECTION_LABELS,
+            "disclaimer": SCORE_DISCLAIMER,
+            "disclaimer_ru": SCORE_DISCLAIMER_RU,
             "coverage_percent": coverage_percent,
             "performance_source": performance.get("score_source"),
             "performance_confidence": performance.get("confidence"),

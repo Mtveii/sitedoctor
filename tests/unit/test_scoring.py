@@ -35,6 +35,8 @@ def test_missing_checks_are_excluded_and_reported_in_coverage():
     assert result["coverage_percent"] == 75
     assert result["confidence"] == "medium"
     assert result["unscored_sections"] == ["performance"]
+    assert "not visual design" in result["section_labels"]["design"]
+    assert "weighted average" in result["disclaimer"]
 
 
 def test_failed_page_checks_do_not_receive_default_scores():

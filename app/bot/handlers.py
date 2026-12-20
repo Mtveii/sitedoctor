@@ -96,7 +96,7 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         "mobile": "мобильная версия",
         "security": "безопасность",
         "technical": "техническое качество",
-        "design": "дизайн и доступность",
+        "design": "структура HTML и доступность",
         "optimization": "оптимизация",
     }
     unscored = [
@@ -104,6 +104,12 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         for name in score_data.get("unscored_sections", [])
     ]
     unscored_text = f"\nНе оценено: {', '.join(unscored)}." if unscored else ""
+    score_note = _txt(
+        uid,
+        str(score_data.get("disclaimer_ru") or score_data.get("disclaimer") or ""),
+        str(score_data.get("disclaimer") or ""),
+    )
+    note_text = f"ℹ️ {html.escape(score_note)}\n" if score_note else ""
 
     def display_score(name: str) -> str:
         value = scores.get(name)
@@ -319,13 +325,14 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         f"{_txt(uid, 'Сайт', 'Site')}: <code>{safe_url}</code>\n"
         f"{_txt(uid, 'Общий результат', 'Overall score')}: <b>{overall_text}{overall_suffix}</b>\n"
         f"{_txt(uid, 'Покрытие проверок', 'Coverage')}: <b>{score_data.get('coverage_percent', 0)}%</b>; "
-        f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n\n"
+        f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n"
+        f"{note_text}\n"
         f"⚡ Производительность: {display_score('performance')}\n"
         f"📱 Мобильная версия: {display_score('mobile')}\n"
         f"🔎 SEO: {display_score('seo')}\n"
         f"🔒 Безопасность: {display_score('security')}\n"
         f"🛠 Техническое качество: {display_score('technical')}\n"
-        f"🎨 Дизайн и доступность: {display_score('design')}\n"
+        f"🧱 Структура HTML и доступность: {display_score('design')}\n"
         f"⚙️ Оптимизация: {display_score('optimization')}\n\n"
         f"📈 {html.escape(vitals_text)}\n"
         + (
@@ -336,7 +343,7 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
             + f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
             + f"🎞 Анимации: {html.escape(animation_text)}\n"
             + f"🔐 Утечки данных: {html.escape(leak_text)}\n"
-            + f"🎨 Дизайн/оптимизация:\n{quality_findings_text}"
+             + f"🧱 Структура HTML/оптимизация:\n{quality_findings_text}"
             + f"{env_line}"
             + f"{a11y_text}"
             + f"{ai_block}\n\n"
@@ -582,7 +589,7 @@ async def cmd_compare(message: Message):
         "mobile": "📱 Мобильная версия",
         "security": "🔒 Безопасность",
         "technical": "🛠 Техническое качество",
-        "design": "🎨 Дизайн и доступность",
+        "design": "🧱 Структура HTML и доступность",
         "optimization": "⚙️ Оптимизация",
     }
     lines = [

@@ -11,6 +11,7 @@ class TextReportGenerator:
     def build_text(data: Dict[str, Any]) -> str:
         scores_data = data.get("scores", {}) or {}
         scores = scores_data.get("scores", {}) or {}
+        labels = scores_data.get("section_labels") or {}
         http_data = data.get("http", {}) or {}
         seo_data = data.get("seo", {}) or {}
         perf_data = data.get("performance", {}) or {}
@@ -25,43 +26,61 @@ class TextReportGenerator:
             f"Overall score: {_fmt(scores_data.get('overall_score'))}/100",
             f"Coverage: {_fmt(scores_data.get('coverage_percent'), '0')}% "
             f"({_fmt(scores_data.get('confidence'))})",
+            f"Crawl: {_fmt(data.get('pages_scanned'), '?')}/"
+            f"{_fmt(data.get('pages_discovered'), '?')} pages scanned; "
+            f"truncated={_fmt(data.get('crawl_truncated'))}",
             "",
             "--- Section Scores ---",
-            f"Performance: {_fmt(scores.get('performance'))}/100",
-            f"SEO: {_fmt(scores.get('seo'))}/100",
-            f"Mobile: {_fmt(scores.get('mobile'))}/100",
-            f"Security: {_fmt(scores.get('security'))}/100",
-            f"Technical: {_fmt(scores.get('technical'))}/100",
-            f"Design & A11y: {_fmt(scores.get('design'))}/100",
-            f"Optimization: {_fmt(scores.get('optimization'))}/100",
-            "",
-            "--- HTTP & TLS ---",
-            f"Status: {_fmt(http_data.get('status_code'))}",
-            f"Final URL: {_fmt(http_data.get('final_url'))}",
-            f"HTTPS available: {_fmt(http_data.get('https_available'))}",
-            f"Certificate valid: {_fmt(http_data.get('certificate_valid'))}",
-            f"Certificate days remaining: {_fmt(http_data.get('certificate_days_remaining'))}",
-            f"TLS protocol / cipher: {_fmt(tls.get('protocol'))} / {_fmt(tls.get('cipher'))}",
-            f"Certificate chain: {_fmt(tls.get('chain_length'))} certs, "
-            f"complete={_fmt(tls.get('chain_complete'))}, "
-            f"self_signed={_fmt(tls.get('self_signed'))}",
-            f"Hostname match / wildcard: {_fmt(tls.get('hostname_match'))} / "
-            f"{_fmt(tls.get('wildcard'))}",
-            f"Redirect hops: {_fmt(redirects.get('hop_count'))}, "
-            f"http_to_https={_fmt(redirects.get('http_to_https'))}, "
-            f"loop={_fmt(redirects.get('loop'))}",
-            "",
-            "--- SEO ---",
-            f"Title ({_fmt(seo_data.get('title_length'), '0')} chars): "
-            f"{seo_data.get('title') or 'N/A'}",
-            f"Meta description ({_fmt(seo_data.get('meta_description_length'), '0')} chars): "
-            f"{seo_data.get('meta_description') or 'N/A'}",
-            f"H1 count: {_fmt(seo_data.get('h1_count'), '0')}",
-            f"Canonical: {seo_data.get('canonical') or 'N/A'}",
-            f"robots.txt present: {_fmt(seo_data.get('robots_txt_present'))}",
-            f"sitemap.xml present: {_fmt(seo_data.get('sitemap_xml_present'))}",
-            f"Images without alt: {_fmt(seo_data.get('images_without_alt'), '0')}",
         ]
+        default_labels = {
+            "performance": "Performance",
+            "seo": "SEO",
+            "mobile": "Mobile",
+            "security": "Security",
+            "technical": "Technical",
+            "design": "Design & A11y",
+            "optimization": "Optimization",
+        }
+        lines.extend(
+            f"{labels.get(key, default)}: {_fmt(scores.get(key))}/100"
+            for key, default in default_labels.items()
+        )
+        if scores_data.get("disclaimer"):
+            lines.extend(["", f"Note: {scores_data['disclaimer']}"])
+        unscored = scores_data.get("unscored_sections") or []
+        if unscored:
+            lines.append(f"Not scored: {', '.join(str(item) for item in unscored)}")
+        lines.extend(
+            [
+                "",
+                "--- HTTP & TLS ---",
+                f"Status: {_fmt(http_data.get('status_code'))}",
+                f"Final URL: {_fmt(http_data.get('final_url'))}",
+                f"HTTPS available: {_fmt(http_data.get('https_available'))}",
+                f"Certificate valid: {_fmt(http_data.get('certificate_valid'))}",
+                f"Certificate days remaining: {_fmt(http_data.get('certificate_days_remaining'))}",
+                f"TLS protocol / cipher: {_fmt(tls.get('protocol'))} / {_fmt(tls.get('cipher'))}",
+                f"Certificate chain: {_fmt(tls.get('chain_length'))} certs, "
+                f"complete={_fmt(tls.get('chain_complete'))}, "
+                f"self_signed={_fmt(tls.get('self_signed'))}",
+                f"Hostname match / wildcard: {_fmt(tls.get('hostname_match'))} / "
+                f"{_fmt(tls.get('wildcard'))}",
+                f"Redirect hops: {_fmt(redirects.get('hop_count'))}, "
+                f"http_to_https={_fmt(redirects.get('http_to_https'))}, "
+                f"loop={_fmt(redirects.get('loop'))}",
+                "",
+                "--- SEO ---",
+                f"Title ({_fmt(seo_data.get('title_length'), '0')} chars): "
+                f"{seo_data.get('title') or 'N/A'}",
+                f"Meta description ({_fmt(seo_data.get('meta_description_length'), '0')} chars): "
+                f"{seo_data.get('meta_description') or 'N/A'}",
+                f"H1 count: {_fmt(seo_data.get('h1_count'), '0')}",
+                f"Canonical: {seo_data.get('canonical') or 'N/A'}",
+                f"robots.txt present: {_fmt(seo_data.get('robots_txt_present'))}",
+                f"sitemap.xml present: {_fmt(seo_data.get('sitemap_xml_present'))}",
+                f"Images without alt: {_fmt(seo_data.get('images_without_alt'), '0')}",
+            ]
+        )
         robots_data = seo_data.get("robots") or {}
         sitemap_data = seo_data.get("sitemap") or {}
         structured = seo_data.get("structured_data_details") or {}

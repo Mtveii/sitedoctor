@@ -33,3 +33,24 @@ def test_report_language_switch():
     assert "Overall score" in text
     assert "SiteDoctor — report" in text
     handlers._user_language.pop(42, None)
+
+
+def test_report_discloses_scoring_methodology():
+    result = {
+        "scores": {
+            "overall_score": 50,
+            "coverage_percent": 40,
+            "disclaimer": "Weighted average of measured sections only.",
+            "disclaimer_ru": "Взвешенное среднее только по измеренным разделам.",
+            "scores": {},
+        }
+    }
+
+    handlers._user_language[7] = "en"
+    text = handlers._format_summary_report("https://example.com", result, user_id=7)
+    assert "Weighted average of measured sections only." in text
+
+    handlers._user_language[7] = "ru"
+    ru_text = handlers._format_summary_report("https://example.com", result, user_id=7)
+    assert "Взвешенное среднее" in ru_text
+    handlers._user_language.pop(7, None)

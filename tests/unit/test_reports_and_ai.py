@@ -55,9 +55,13 @@ def test_report_renders_unmeasured_sections_as_na():
 
     assert "None" not in text
     assert "Overall score: N/A/100" in text
-    assert "Performance: N/A/100" in text
+    assert "Performance (PageSpeed lab / estimate): N/A/100" in text
     assert "Certificate days remaining: N/A" in text
     assert "FCP: N/A ms" in text
+    assert "Crawl: ?/? pages scanned" in text
+    assert "Note: The overall score is a weighted average" in text
+    assert "Not scored: performance, seo, mobile, security, technical, design, optimization" in text
+    assert "HTML structure & a11y (not visual design): N/A/100" in text
 
 
 def test_schema_version_helper_handles_legacy_snapshots():
