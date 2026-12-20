@@ -263,6 +263,22 @@ class TextReportGenerator:
             )
             lines.append(content_metrics.get("disclaimer", ""))
 
+        signals_block = quality.get("content_signals") or {}
+        signals = signals_block.get("signals") or []
+        if signals or signals_block.get("disclaimer"):
+            lines.extend(["", "--- Content Signals ---"])
+            signal_labels = {
+                "llm_artifact": "LLM artifact phrase",
+                "placeholder_copy": "placeholder copy",
+                "repeated_copy": "repeated text blocks",
+                "generic_marketing_phrases": "generic marketing phrases",
+            }
+            for item in signals[:10]:
+                label = signal_labels.get(item.get("type"), "text signal")
+                lines.append(f"- {label}: {_fmt(item.get('count'), '0')}")
+            if signals_block.get("disclaimer"):
+                lines.append(str(signals_block["disclaimer"]))
+
         if quality:
             design_findings = (quality.get("design", {}) or {}).get("findings", []) or []
             opt_findings = (quality.get("optimization", {}) or {}).get("findings", []) or []

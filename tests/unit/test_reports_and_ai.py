@@ -64,6 +64,26 @@ def test_report_renders_unmeasured_sections_as_na():
     assert "HTML structure & a11y (not visual design): N/A/100" in text
 
 
+def test_report_shows_content_signals_with_disclaimer():
+    text = TextReportGenerator.build_text({
+        "url": "https://example.org",
+        "quality": {
+            "content_signals": {
+                "signals": [
+                    {"type": "placeholder_copy", "count": 2},
+                    {"type": "repeated_copy", "count": 3},
+                ],
+                "disclaimer": "Signals cannot determine AI authorship.",
+            }
+        },
+    })
+
+    assert "--- Content Signals ---" in text
+    assert "- placeholder copy: 2" in text
+    assert "- repeated text blocks: 3" in text
+    assert "Signals cannot determine AI authorship." in text
+
+
 def test_schema_version_helper_handles_legacy_snapshots():
     assert SCHEMA_VERSION == 1
     assert get_schema_version({"schema_version": SCHEMA_VERSION}) == 1
