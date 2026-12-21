@@ -15,6 +15,7 @@ from app.audit.config_probe import probe_config_files
 from app.audit.crawler import Crawler, find_broken_internal_links
 from app.audit.env_fingerprint import analyze_environment
 from app.audit.exposure_scan import scan_repository_exposure
+from app.audit.fallback_sources import collect_fallbacks
 from app.audit.fetcher import Fetcher
 from app.audit.http_checker import HTTPChecker
 from app.audit.infra_checker import check_dns, check_rdap
@@ -84,6 +85,20 @@ class AuditOrchestrator:
                 validated_url, prefetched=root_page, fetcher=fetcher
             )
 
+            fallback = None
+            fallback_page = None
+            live_html_available = any(
+                getattr(page, "usable_html", False) for page in pages
+            )
+            if not live_html_available:
+                await notify("🗄 Ищу альтернативные источники данных...")
+                fallback = await collect_fallbacks(
+                    validated_url,
+                    fetcher,
+                    urlparse(validated_url).hostname or "",
+                )
+                fallback_page = fallback["page"]
+
             await notify("🔎 Анализирую страницы: SEO, производительность, мобильность...")
             semaphore = asyncio.Semaphore(self.config.max_concurrency)
 
@@ -98,13 +113,18 @@ class AuditOrchestrator:
                 technical_result,
             ) = await asyncio.gather(
                 limited(lambda: self.seo_checker.check(
-                    validated_url, pages=pages, fetcher=fetcher
+                    validated_url, prefetched=fallback_page, pages=pages, fetcher=fetcher
                 )),
                 limited(lambda: self.perf_checker.check(
-                    validated_url, pages=pages, http_result=http_result
+                    validated_url, prefetched=fallback_page, pages=pages,
+                    http_result=http_result
                 )),
-                limited(lambda: self.mobile_checker.check(validated_url, pages=pages)),
-                limited(lambda: self.technical_checker.check(validated_url, pages=pages)),
+                limited(lambda: self.mobile_checker.check(
+                    validated_url, prefetched=fallback_page, pages=pages
+                )),
+                limited(lambda: self.technical_checker.check(
+                    validated_url, prefetched=fallback_page, pages=pages
+                )),
             )
 
             env_result = analyze_environment(
@@ -252,25 +272,44 @@ class AuditOrchestrator:
             "pages": [page.summary() for page in pages],
         }
         status_code = http_result.get("status_code")
-        usable_pages = sum(1 for page in pages if getattr(page, "usable_html", False))
+        live_usable = sum(
+            1 for page in crawl.pages if getattr(page, "usable_html", False)
+        )
+        fallback_info = None
+        if fallback is not None:
+            fallback_info = {key: value for key, value in fallback.items() if key != "page"}
+            fallback_info["used"] = fallback_page is not None
+        usable_pages = live_usable + (1 if fallback_page is not None else 0)
         if status_code is None:
             reason = "нет ответа от сервера"
         elif status_code >= 500:
             reason = f"ошибка сервера (HTTP {status_code})"
         elif status_code >= 400:
             reason = f"ошибка запроса (HTTP {status_code})"
-        elif usable_pages == 0:
+        elif live_usable == 0:
             reason = "нет пригодного HTML для анализа"
         else:
             reason = "нормальный ответ"
+        if fallback_info is not None:
+            results["fallback"] = fallback_info
+            if fallback_info["used"]:
+                reason += f"; страница из источника «{fallback_info['source']}»"
+            else:
+                reason += "; альтернативные источники страницы не дали"
         results["availability"] = {
             "status_code": status_code,
-            "ok": status_code is not None and 200 <= status_code < 300 and usable_pages > 0,
-            "usable_pages": usable_pages,
+            "ok": status_code is not None and 200 <= status_code < 300 and live_usable > 0,
+            "usable_pages": live_usable,
+            "analyzed_pages": usable_pages,
             "reason": reason,
             "final_url": http_result.get("final_url"),
+            "fallback_source": (fallback_info or {}).get("source"),
         }
         scores = ScoringEngine.calculate(results)
+        if scores["scores"].get("performance") is None:
+            perf_result["performance_score"] = None
+            perf_result["estimated"] = {}
+            perf_result["score_source"] = "unavailable"
         results["scores"] = scores
 
         ai_summary = await AISummarizer.summarize(results)

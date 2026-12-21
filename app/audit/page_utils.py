@@ -13,6 +13,12 @@ def select_root_page(pages: list | None, prefetched: object | None = None):
             return page
     for page in pages:
         status = getattr(page, "status_code", None)
-        if status is not None and 200 <= status < 300 and not getattr(page, "error", None):
+        headers = getattr(page, "headers", {}) or {}
+        if (
+            status is not None
+            and 200 <= status < 300
+            and not getattr(page, "error", None)
+            and "html" in str(headers.get("content-type", "")).lower()
+        ):
             return page
     return None

@@ -89,8 +89,17 @@ class ScoringEngine:
             quality.get("optimization", {})
         )
 
-        if (overall.get("availability") or {}).get("ok") is False:
-            scores = {key: None for key in SCORING_WEIGHTS}
+        availability = overall.get("availability") or {}
+        force_no_overall = False
+        if availability.get("ok") is False:
+            force_no_overall = True
+            fallback_source = availability.get("fallback_source")
+            if not fallback_source:
+                for key in ("performance", "seo", "mobile", "technical", "design", "optimization"):
+                    scores[key] = None
+            elif fallback_source == "wayback":
+                scores["performance"] = None
+                scores["technical"] = None
 
         available_weight = sum(
             weight for key, weight in SCORING_WEIGHTS.items()
@@ -103,7 +112,7 @@ class ScoringEngine:
         )
         overall_score = (
             round(weighted_total / available_weight, 1)
-            if available_weight
+            if available_weight and not force_no_overall
             else None
         )
         pages_scanned = overall.get("pages_scanned")

@@ -46,7 +46,12 @@ class PerformanceChecker:
             if page is None:
                 response = await safe_fetch(url, timeout=30.0)
                 status = getattr(response, "status_code", None)
-                if status is not None and 200 <= status < 300:
+                content_type = str(getattr(response, "headers", {}).get("content-type", ""))
+                if (
+                    status is not None
+                    and 200 <= status < 300
+                    and "html" in content_type.lower()
+                ):
                     page = response
                     result["document_bytes"] = len(response.content)
                     result["redirect_count"] = len(getattr(response, "_history_urls", []))

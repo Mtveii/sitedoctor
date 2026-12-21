@@ -122,6 +122,19 @@ def _format_summary_report(
         str(score_data.get("disclaimer") or ""),
     )
     note_text = f"ℹ️ {html.escape(score_note)}\n" if score_note else ""
+    fallback = result.get("fallback") or {}
+    fallback_text = ""
+    if fallback:
+        source = str(fallback.get("source") or "нет данных")
+        attempts = "; ".join(
+            f"{item.get('source')}:{'ok' if item.get('ok') else 'нет'}"
+            for item in (fallback.get("attempts") or [])
+            if isinstance(item, dict)
+        )
+        fallback_text = (
+            f"🗄 Источник данных: {html.escape(source)} "
+            f"({html.escape(attempts)}).\n"
+        )
 
     def display_score(name: str) -> str:
         value = scores.get(name)
@@ -348,6 +361,7 @@ def _format_summary_report(
         f"{_txt(uid, 'Покрытие проверок', 'Coverage')}: <b>{score_data.get('coverage_percent', 0)}%</b>; "
         f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n"
         f"{note_text}"
+        f"{fallback_text}"
     )
     mode_hint = _txt(
         uid,

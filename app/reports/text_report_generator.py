@@ -59,6 +59,8 @@ class TextReportGenerator:
                 f"Availability: {_fmt(availability.get('ok'))} "
                 f"({_fmt(availability.get('reason'), 'не проверялось')}); "
                 f"usable pages: {_fmt(availability.get('usable_pages'), '?')}",
+                f"Source: live={_fmt(availability.get('ok'))}, "
+                f"fallback={_fmt(availability.get('fallback_source'), 'none')}",
                 f"Final URL: {_fmt(http_data.get('final_url'))}",
                 f"HTTPS available: {_fmt(http_data.get('https_available'))}",
                 f"Certificate valid: {_fmt(http_data.get('certificate_valid'))}",
@@ -85,6 +87,22 @@ class TextReportGenerator:
                 f"Images without alt: {_fmt(seo_data.get('images_without_alt'), '0')}",
             ]
         )
+        fallback = data.get("fallback") or {}
+        if fallback:
+            lines.append("--- Alternative Sources ---")
+            lines.append(
+                f"Used: {_fmt(fallback.get('used'))}; "
+                f"source: {_fmt(fallback.get('source'))}; "
+                f"snapshot date: {_fmt(fallback.get('snapshot_date'))}"
+            )
+            for attempt in fallback.get("attempts") or []:
+                if not isinstance(attempt, dict):
+                    continue
+                lines.append(
+                    f"- {_fmt(attempt.get('source'))}: "
+                    f"{'ok' if attempt.get('ok') else 'unavailable'} — "
+                    f"{_fmt(attempt.get('detail'))}"
+                )
         robots_data = seo_data.get("robots") or {}
         sitemap_data = seo_data.get("sitemap") or {}
         structured = seo_data.get("structured_data_details") or {}

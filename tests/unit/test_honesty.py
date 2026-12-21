@@ -36,7 +36,12 @@ def test_unavailable_site_receives_no_overall_score():
     })
 
     assert result["overall_score"] is None
-    assert all(value is None for value in result["scores"].values())
+    assert result["scores"]["security"] is not None
+    assert all(
+        value is None
+        for key, value in result["scores"].items()
+        if key != "security"
+    )
     assert result["confidence"] == "low"
 
 
