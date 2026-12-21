@@ -35,6 +35,39 @@ def test_report_language_switch():
     handlers._user_language.pop(42, None)
 
 
+def test_report_verbosity_modes():
+    result = {
+        "scores": {"overall_score": 80, "coverage_percent": 90, "scores": {}},
+        "performance": {},
+        "quality": {"content_signals": {"signals": []}},
+        "a11y": {
+            "mode": "static-only",
+            "confidence": "low",
+            "static": {"findings": [{"selector": "img", "issue": "no alt"}]},
+        },
+        "environment": {"banners": {"server": {"product": "nginx"}}},
+    }
+
+    short = handlers._format_summary_report("https://example.com", result, user_id=11)
+    assert "🧩" in short
+    assert "Анимации" not in short
+    assert "Окружение" not in short
+    assert "Доступность" not in short
+
+    detailed = handlers._format_summary_report(
+        "https://example.com", result, user_id=11, mode="detailed"
+    )
+    assert "Анимации" in detailed
+    assert "Окружение" in detailed
+    assert "Доступность" in detailed
+
+    minimal = handlers._format_summary_report(
+        "https://example.com", result, user_id=11, mode="none"
+    )
+    assert "Производительность" not in minimal
+    assert "/format detailed" in minimal
+
+
 def test_report_explains_http_error_separately_from_tls():
     result = {
         "http": {"status_code": 503, "https_available": True},

@@ -32,6 +32,8 @@ _TELEGRAM_MAX_LEN = 4000
 _last_audit: dict[int, float] = {}
 _active_tasks: dict[int, asyncio.Task] = {}
 _user_language: dict[int, str] = {}
+_user_report_mode: dict[int, str] = {}
+REPORT_MODES = ("short", "detailed", "none")
 _audit_counts: dict[int, tuple[int, float]] = {}
 _audit_cache = AuditCache(AppConfig().audit.cache_ttl_seconds)
 _audit_queue: AuditQueue | None = None
@@ -49,6 +51,11 @@ def _lang(user_id: int) -> str:
 
 def _txt(user_id: int, ru: str, en: str) -> str:
     return ru if _lang(user_id) == "ru" else en
+
+
+def _report_mode(user_id: int | None) -> str:
+    mode = _user_report_mode.get(user_id, "short")
+    return mode if mode in REPORT_MODES else "short"
 
 
 async def _send_html_chunks(message: Message, text: str, reply_markup=None) -> None:
@@ -76,7 +83,12 @@ async def _send_html_chunks(message: Message, text: str, reply_markup=None) -> N
         await message.answer(marker + chunk, reply_markup=markup, parse_mode="HTML")
 
 
-def _format_summary_report(validated: str, result: dict, user_id: int | None = None) -> str:
+def _format_summary_report(
+    validated: str,
+    result: dict,
+    user_id: int | None = None,
+    mode: str | None = None,
+) -> str:
     uid = user_id or 0
     safe_url = html.escape(validated)
     score_data = result.get("scores", {})
@@ -115,6 +127,7 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         value = scores.get(name)
         return f"{value}/100" if isinstance(value, (int, float)) else "недостаточно данных"
 
+    mode = mode if mode in REPORT_MODES else _report_mode(user_id)
     http_data = result.get("http", {})
     seo_data = result.get("seo", {})
     findings = []
@@ -327,13 +340,23 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
     else:
         a11y_text = ""
 
-    return (
+    base = (
         f"🩺 <b>{_txt(uid, 'SiteDoctor — отчёт', 'SiteDoctor — report')}</b>\n\n"
         f"{_txt(uid, 'Сайт', 'Site')}: <code>{safe_url}</code>\n"
         f"{_txt(uid, 'Общий результат', 'Overall score')}: <b>{overall_text}{overall_suffix}</b>\n"
         f"{_txt(uid, 'Покрытие проверок', 'Coverage')}: <b>{score_data.get('coverage_percent', 0)}%</b>; "
         f"полнота по покрытию: <b>{confidence}</b>{unscored_text}\n"
-        f"{note_text}\n"
+        f"{note_text}"
+    )
+    mode_hint = _txt(
+        uid,
+        "Подробно: /format detailed · Кратко: /format short",
+        "Detailed: /format detailed · Brief: /format short",
+    )
+    if mode == "none":
+        return f"{base}\n{mode_hint}\n"
+
+    sections = (
         f"⚡ Производительность: {display_score('performance')}\n"
         f"📱 Мобильная версия: {display_score('mobile')}\n"
         f"🔎 SEO: {display_score('seo')}\n"
@@ -342,27 +365,37 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         f"🧱 Структура HTML и доступность: {display_score('design')}\n"
         f"⚙️ Оптимизация: {display_score('optimization')}\n\n"
         f"📈 {html.escape(vitals_text)}\n"
+    )
+    finding_limit = 5 if mode == "detailed" else 3
+    risk_limit = None if mode == "detailed" else 3
+    findings_block = (
+        _txt(uid, "🔍 Основные замечания:\n", "🔍 Key findings:\n")
+        + "\n".join(findings[:finding_limit]) + "\n\n"
+        + _txt(uid, "🛡 Проверенные риски:\n", "🛡 Checked risks:\n")
+        + "\n".join(vuln_text[:risk_limit]) + "\n\n"
+    )
+    slop_line = f"🧩 {html.escape(copy_text)}\n"
+
+    if mode == "short":
+        return f"{base}{sections}{findings_block}{slop_line}{mode_hint}\n"
+
+    return (
+        f"{base}{sections}{findings_block}"
+        f"{slop_line}"
+        + f"🎞 Анимации: {html.escape(animation_text)}\n"
+        + f"🔐 Утечки данных: {html.escape(leak_text)}\n"
+        + f"🧱 Структура HTML/оптимизация:\n{quality_findings_text}"
+        + f"{env_line}"
+        + f"{a11y_text}"
+        + f"{ai_block}\n\n"
+        + "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
         + (
-            _txt(uid, "🔍 Основные замечания:\n", "🔍 Key findings:\n")
-            + "\n".join(findings[:5]) + "\n\n"
-            + _txt(uid, "🛡 Проверенные риски:\n", "🛡 Checked risks:\n")
-            + "\n".join(vuln_text) + "\n\n"
-            + f"🧩 AI slop-сигналы: {html.escape(copy_text)}\n"
-            + f"🎞 Анимации: {html.escape(animation_text)}\n"
-            + f"🔐 Утечки данных: {html.escape(leak_text)}\n"
-             + f"🧱 Структура HTML/оптимизация:\n{quality_findings_text}"
-            + f"{env_line}"
-            + f"{a11y_text}"
-            + f"{ai_block}\n\n"
-            + "Сигналы текста не определяют, написан ли он ИИ. Оценка относится к одной странице; "
-            + (
-                "мобильная адаптация оценивается по статическим признакам"
-                if not (a11y_data.get("browser") or {}).get("findings")
-                else "мобильная адаптация проверялась в браузере"
-            )
-            + ". Это пассивная проверка, не полный "
-            + f"пентест; {asset_note}"
+            "мобильная адаптация оценивается по статическим признакам"
+            if not (a11y_data.get("browser") or {}).get("findings")
+            else "мобильная адаптация проверялась в браузере"
         )
+        + ". Это пассивная проверка, не полный "
+        + f"пентест; {asset_note}\n{mode_hint}\n"
     )
 
 
@@ -479,6 +512,8 @@ async def cmd_start(message: Message):
         "• HTTPS и безопасность\n"
         "• Доступность, дизайн и оптимизация\n"
         "• Признаки шаблонного текста и утечки секретов\n\n"
+        "Отчёт по умолчанию краткий. Подробности: /format detailed, "
+        "только балл: /format none.\n\n"
         "Нажми «Проверить сайт» или отправь URL."
     )
     await message.answer(text, reply_markup=MAIN_MENU, parse_mode="HTML")
@@ -757,6 +792,24 @@ async def cmd_lang(message: Message, command: CommandObject):
         return
     _user_language[message.from_user.id] = value
     await message.answer(f"Язык отчёта: {value}", reply_markup=MAIN_MENU)
+
+
+@router.message(Command("format"))
+async def cmd_format(message: Message, command: CommandObject):
+    aliases = {
+        "detailed": "detailed", "подробно": "detailed",
+        "short": "short", "кратко": "short",
+        "none": "none", "нет": "none",
+    }
+    value = aliases.get((command.args or "").strip().lower())
+    if value is None:
+        await message.answer(
+            f"Текущий режим: {_report_mode(message.from_user.id)}. "
+            "Использование: /format detailed|short|none"
+        )
+        return
+    _user_report_mode[message.from_user.id] = value
+    await message.answer(f"Режим отчёта: {value}", reply_markup=MAIN_MENU)
 
 
 @router.message(F.text == "📊 Подробный отчёт")
