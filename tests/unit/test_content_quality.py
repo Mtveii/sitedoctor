@@ -24,6 +24,17 @@ def test_content_metrics_are_measurable_and_honest():
     assert "не детектор ИИ" in result["disclaimer"]
 
 
+def test_ai_slop_heuristic_flags_templated_copy():
+    sentence = "В современном мире важно отметить, что это не просто решение. "
+    html = f"<html><body><main><p>{sentence * 8}</p></main></body></html>"
+    result = analyze_content_quality(BeautifulSoup(html, "html.parser"), html)
+    slop = result["ai_slop"]
+
+    assert slop["score"] is not None and slop["score"] > 0
+    assert slop["signals"]
+    assert "не детектор ИИ" in slop["note"]
+
+
 def test_readability_uses_flesch_for_english_only():
     text = (
         "This is a simple test. The quick brown fox jumps over the lazy dog. "

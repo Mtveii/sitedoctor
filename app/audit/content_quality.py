@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from itertools import pairwise
 from typing import Any
 
@@ -30,6 +31,26 @@ INTERNAL_HOST_RE = re.compile(
     r"\b(?:[\w-]+\.(?:local|internal|lan|test|dev)|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+)\b",
     re.IGNORECASE,
 )
+FILLER_PATTERNS = (
+    re.compile(
+        r"(?:в современном мире|в сегодняшнем мире|в век технологий|не просто "
+        r"|более того|важно отметить|стоит отметить|давайте разберёмся|давайте разберемся"
+        r"|в заключение|подводя итог|если вы ищете|не упустите возможность)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:in today's (?:fast-paced|digital) world|it's important to note"
+        r"|let's dive in|in conclusion|look no further|take it to the next level"
+        r"|when it comes to)",
+        re.IGNORECASE,
+    ),
+)
+CTA_PATTERNS = re.compile(
+    r"(?:узнать больше|подробнее|связаться с нами|начните прямо сейчас"
+    r"|learn more|contact us|get started|read more)",
+    re.IGNORECASE,
+)
+EM_DASH_RE = re.compile(r"—|--")
 
 
 def _words(text: str) -> list[str]:
@@ -131,6 +152,60 @@ def readability(text: str, language: str | None = None) -> dict[str, Any]:
     return result
 
 
+def analyze_ai_slop(soup: BeautifulSoup, visible_text: str) -> dict[str, Any]:
+    """Heuristic signals of templated/boilerplate copy, not an AI detector."""
+    words = _words(visible_text)
+    word_count = len(words)
+    if not words:
+        return {
+            "score": None,
+            "label": "insufficient_text",
+            "signals": [],
+            "note": "Мало текста для оценки шаблонности.",
+        }
+
+    filler = sum(len(pattern.findall(visible_text)) for pattern in FILLER_PATTERNS)
+    cta = len(CTA_PATTERNS.findall(visible_text))
+    sentences = [part.strip() for part in SENTENCE_RE.split(visible_text) if part.strip()]
+    openers = Counter(
+        " ".join(word.lower() for word in _words(sentence)[:2])
+        for sentence in sentences if len(_words(sentence)) >= 2
+    )
+    repeated_openers = sum(count - 1 for count in openers.values() if count >= 3)
+    em_dashes = len(EM_DASH_RE.findall(visible_text))
+
+    def per_thousand(value: int) -> float:
+        return round(value * 1000 / word_count, 2)
+
+    filler_rate = per_thousand(filler)
+    dash_rate = per_thousand(em_dashes)
+    signals: list[str] = []
+    if filler_rate >= 8:
+        signals.append("много общих фраз-заполнителей")
+    if repeated_openers >= 2:
+        signals.append("повторяющиеся начала предложений")
+    if cta >= 3:
+        signals.append("много одинаковых призывов к действию")
+    if dash_rate >= 5:
+        signals.append("избыточные тире в тексте")
+
+    score = min(100, round(filler_rate * 3 + repeated_openers * 8 + cta * 5 + dash_rate * 3))
+    label = "high" if score >= 50 else "medium" if score >= 25 else "low"
+    return {
+        "score": score,
+        "label": label,
+        "signals": signals,
+        "metrics": {
+            "words": word_count,
+            "filler_per_1000_words": filler_rate,
+            "repeated_sentence_openers": repeated_openers,
+            "cta_count": cta,
+            "em_dashes_per_1000_words": dash_rate,
+        },
+        "note": "Эвристика шаблонности текста, не детектор ИИ и не оценка качества.",
+    }
+
+
 def analyze_content_quality(soup: BeautifulSoup, html: str) -> dict[str, Any]:
     visible_text = soup.get_text(" ", strip=True)
     language = language_consistency(visible_text)
@@ -141,5 +216,6 @@ def analyze_content_quality(soup: BeautifulSoup, html: str) -> dict[str, Any]:
         "headings": heading_hierarchy(soup),
         "comments": comment_signals(soup),
         "readability": readability(visible_text, language.get("dominant")),
+        "ai_slop": analyze_ai_slop(soup, visible_text),
         "disclaimer": "Эвристики текста; не детектор ИИ и не проверка орфографии.",
     }

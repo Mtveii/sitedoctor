@@ -103,6 +103,21 @@ def test_reports_accessibility_and_static_optimization_findings():
     assert any("width/height" in item for item in result["optimization"]["findings"])
 
 
+def test_reports_concrete_design_errors():
+    html = (
+        "<html><body><main><h1>One</h1><h1>Two</h1>"
+        "<div id='dup'></div><div id='dup'></div>"
+        "<img src='/a.png'><img src='/b.png'></main></body></html>"
+    )
+    result = analyze(html)
+    findings = " ".join(result["design"]["findings"])
+
+    assert "Изображения без alt" in findings
+    assert "Повторяющиеся id" in findings
+    assert "атрибут lang" in findings
+    assert "Количество H1" in findings
+
+
 def test_marks_repeated_and_generic_marketing_copy_as_signals():
     paragraph = (
         "Unlock your potential with cutting-edge solutions and a seamless "

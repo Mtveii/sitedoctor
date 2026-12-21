@@ -288,6 +288,12 @@ class TextReportGenerator:
                 f"avg sentence: {_fmt(readability.get('avg_sentence_length'))}"
             )
             lines.append(content_metrics.get("disclaimer", ""))
+            ai_slop = content_metrics.get("ai_slop") or {}
+            if ai_slop:
+                lines.append(
+                    f"AI-slop score: {_fmt(ai_slop.get('score'))} "
+                    f"({_fmt(ai_slop.get('label'))})"
+                )
 
         signals_block = quality.get("content_signals") or {}
         signals = signals_block.get("signals") or []
@@ -298,10 +304,14 @@ class TextReportGenerator:
                 "placeholder_copy": "placeholder copy",
                 "repeated_copy": "repeated text blocks",
                 "generic_marketing_phrases": "generic marketing phrases",
+                "ai_slop": "AI-slop patterns",
             }
             for item in signals[:10]:
                 label = signal_labels.get(item.get("type"), "text signal")
                 lines.append(f"- {label}: {_fmt(item.get('count'), '0')}")
+                details = item.get("details")
+                if isinstance(details, list) and details:
+                    lines.append(f"  details: {'; '.join(str(part) for part in details)}")
             if signals_block.get("disclaimer"):
                 lines.append(str(signals_block["disclaimer"]))
 

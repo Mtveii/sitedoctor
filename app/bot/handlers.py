@@ -199,6 +199,7 @@ def _format_summary_report(
         "placeholder_copy": "текст-заполнитель",
         "repeated_copy": "повторяющиеся текстовые блоки",
         "generic_marketing_phrases": "много общих рекламных фраз",
+        "ai_slop": "шаблонные ИИ-фразы",
     }
     if content_signals:
         copy_text = "Возможные шаблонные сигналы: " + ", ".join(

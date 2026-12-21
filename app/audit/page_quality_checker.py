@@ -304,6 +304,35 @@ class PageQualityChecker:
         images_without_dimensions = sum(
             1 for image in images if not image.get("width") or not image.get("height")
         )
+        images_without_alt = sum(
+            1 for image in images if not str(image.get("alt") or "").strip()
+        )
+        if images:
+            design_checks.append((10, images_without_alt == 0))
+            if images_without_alt:
+                design_findings.append(
+                    f"Изображения без alt: {images_without_alt}."
+                )
+
+        ids = [
+            str(tag.get("id"))
+            for tag in soup.find_all(attrs={"id": True})
+        ]
+        duplicate_ids = len(ids) - len(set(ids))
+        design_checks.append((10, duplicate_ids == 0))
+        if duplicate_ids:
+            design_findings.append(f"Повторяющиеся id в HTML: {duplicate_ids}.")
+
+        html_tag = soup.find("html")
+        design_checks.append((10, bool(html_tag and html_tag.get("lang"))))
+        if not (html_tag and html_tag.get("lang")):
+            design_findings.append("У тега <html> не указан атрибут lang.")
+
+        if heading_levels:
+            h1_count = heading_levels.count(1)
+            design_checks.append((10, h1_count == 1))
+            if h1_count != 1:
+                design_findings.append(f"Количество H1: {h1_count} (ожидается 1).")
 
         has_interactive = bool(interactive or fields)
         if has_interactive and css_complete:
@@ -445,6 +474,16 @@ class PageQualityChecker:
                 }
             )
 
+        content_metrics = analyze_content_quality(soup, html)
+        ai_slop = content_metrics["ai_slop"]
+        if ai_slop.get("signals"):
+            content_signals.append({
+                "type": "ai_slop",
+                "count": len(ai_slop["signals"]),
+                "details": ai_slop["signals"],
+                "score": ai_slop["score"],
+            })
+
         data_leaks = PageQualityChecker._scan_for_secrets(html, soup)
         return {
             "design": {
@@ -472,7 +511,7 @@ class PageQualityChecker:
                     "images_without_dimensions": images_without_dimensions,
                 },
             },
-            "content_metrics": analyze_content_quality(soup, html),
+            "content_metrics": content_metrics,
             "content_signals": {
                 "signals": content_signals,
                 "disclaimer": (
