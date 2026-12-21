@@ -38,26 +38,29 @@ class PerformanceChecker:
             "redirect_count": None,
             "resources": {},
             "estimated": {},
+            "page_available": None,
             "errors": [],
         }
         try:
             page = select_root_page(pages, prefetched)
-            if page is not None:
+            if page is None:
+                response = await safe_fetch(url, timeout=30.0)
+                status = getattr(response, "status_code", None)
+                if status is not None and 200 <= status < 300:
+                    page = response
+                    result["document_bytes"] = len(response.content)
+                    result["redirect_count"] = len(getattr(response, "_history_urls", []))
+                else:
+                    result["errors"].append(f"Page unavailable: HTTP {status}")
+            else:
                 result["document_bytes"] = page.content_length
                 result["redirect_count"] = max(0, len(page.redirect_chain) - 1)
-                headers = dict(page.headers or {})
-                html = page.text or ""
-            else:
-                response = await safe_fetch(url, timeout=30.0)
-                result["document_bytes"] = len(response.content)
-                result["redirect_count"] = len(getattr(response, "_history_urls", []))
-                headers = dict(response.headers)
-                html = response.text
 
             if pages is not None:
                 measured = [
                     item for item in pages
-                    if getattr(item, "status_code", None) is not None
+                    if isinstance(getattr(item, "status_code", None), int)
+                    and 200 <= item.status_code < 300
                     and not getattr(item, "error", None)
                 ]
                 result["pages_measured"] = len(measured)
@@ -75,17 +78,29 @@ class PerformanceChecker:
                 if isinstance(timing, (int, float)):
                     result["ttfb_ms"] = round(float(timing), 1)
 
-            soup = BeautifulSoup(html, "html.parser")
-            result["resources"] = analyze_resources(soup, url)
-            result["estimated"] = estimate_performance(
-                result["resources"],
-                headers,
-                result["document_bytes"],
-                result["redirect_count"],
-                result["ttfb_ms"],
-            )
+            if page is not None:
+                result["page_available"] = True
+                headers = dict(page.headers or {})
+                html = page.text or ""
+                soup = BeautifulSoup(html, "html.parser")
+                result["resources"] = analyze_resources(soup, url)
+                result["estimated"] = estimate_performance(
+                    result["resources"],
+                    headers,
+                    result["document_bytes"],
+                    result["redirect_count"],
+                    result["ttfb_ms"],
+                )
+            else:
+                result["page_available"] = False
         except Exception as exc:
             result["errors"].append(str(exc))
+            result["page_available"] = False
+
+        if result["page_available"] is False:
+            result["score_source"] = "unavailable"
+            result["confidence"] = "low"
+            return result
 
         if self.api_key:
             try:

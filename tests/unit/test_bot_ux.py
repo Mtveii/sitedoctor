@@ -35,6 +35,19 @@ def test_report_language_switch():
     handlers._user_language.pop(42, None)
 
 
+def test_report_explains_http_error_separately_from_tls():
+    result = {
+        "http": {"status_code": 503, "https_available": True},
+        "scores": {"coverage_percent": 0, "scores": {}},
+    }
+
+    text = handlers._format_summary_report("https://example.com", result, user_id=7)
+
+    assert "HTTP 503" in text
+    assert "HTTPS доступен" in text
+    assert "HTTPS не удалось подтвердить" not in text
+
+
 def test_report_discloses_scoring_methodology():
     result = {
         "scores": {

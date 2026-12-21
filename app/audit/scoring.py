@@ -89,6 +89,9 @@ class ScoringEngine:
             quality.get("optimization", {})
         )
 
+        if (overall.get("availability") or {}).get("ok") is False:
+            scores = {key: None for key in SCORING_WEIGHTS}
+
         available_weight = sum(
             weight for key, weight in SCORING_WEIGHTS.items()
             if scores.get(key) is not None

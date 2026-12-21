@@ -25,6 +25,42 @@ def make_page():
 
 
 @pytest.mark.asyncio
+async def test_error_page_does_not_receive_a_performance_score(monkeypatch):
+    monkeypatch.setattr(
+        "app.audit.performance_checker.os.getenv",
+        lambda key, default=None: None,
+    )
+
+    async def fake_fetch(url, timeout=30.0):
+        return SimpleNamespace(
+            status_code=503,
+            content=b"error page",
+            headers={"content-type": "text/html"},
+            text="error page",
+            _history_urls=[],
+        )
+
+    monkeypatch.setattr("app.audit.performance_checker.safe_fetch", fake_fetch)
+    failed = SimpleNamespace(
+        url=URL,
+        final_url=URL,
+        status_code=503,
+        headers={"content-type": "text/html"},
+        text="error page",
+        content_length=10,
+        redirect_chain=[],
+        error="HTTP 503",
+        usable_html=False,
+    )
+
+    result = await PerformanceChecker().check(URL, pages=[failed])
+
+    assert result["performance_score"] is None
+    assert result["score_source"] == "unavailable"
+    assert any("503" in item for item in result["errors"])
+
+
+@pytest.mark.asyncio
 async def test_performance_score_is_estimated_without_api_key(monkeypatch):
     monkeypatch.setattr(
         "app.audit.performance_checker.os.getenv",

@@ -234,6 +234,25 @@ class AuditOrchestrator:
             "broken_internal_links": find_broken_internal_links(pages),
             "pages": [page.summary() for page in pages],
         }
+        status_code = http_result.get("status_code")
+        usable_pages = sum(1 for page in pages if getattr(page, "usable_html", False))
+        if status_code is None:
+            reason = "нет ответа от сервера"
+        elif status_code >= 500:
+            reason = f"ошибка сервера (HTTP {status_code})"
+        elif status_code >= 400:
+            reason = f"ошибка запроса (HTTP {status_code})"
+        elif usable_pages == 0:
+            reason = "нет пригодного HTML для анализа"
+        else:
+            reason = "нормальный ответ"
+        results["availability"] = {
+            "status_code": status_code,
+            "ok": status_code is not None and 200 <= status_code < 300 and usable_pages > 0,
+            "usable_pages": usable_pages,
+            "reason": reason,
+            "final_url": http_result.get("final_url"),
+        }
         scores = ScoringEngine.calculate(results)
         results["scores"] = scores
 

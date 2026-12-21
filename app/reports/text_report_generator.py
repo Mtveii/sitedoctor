@@ -19,6 +19,7 @@ class TextReportGenerator:
         quality = data.get("quality", {}) or {}
         tls = http_data.get("tls", {}) or {}
         redirects = http_data.get("redirect_analysis", {}) or {}
+        availability = data.get("availability", {}) or {}
 
         lines = [
             "=== SiteDoctor Technical Audit Report ===",
@@ -55,6 +56,9 @@ class TextReportGenerator:
                 "",
                 "--- HTTP & TLS ---",
                 f"Status: {_fmt(http_data.get('status_code'))}",
+                f"Availability: {_fmt(availability.get('ok'))} "
+                f"({_fmt(availability.get('reason'), 'не проверялось')}); "
+                f"usable pages: {_fmt(availability.get('usable_pages'), '?')}",
                 f"Final URL: {_fmt(http_data.get('final_url'))}",
                 f"HTTPS available: {_fmt(http_data.get('https_available'))}",
                 f"Certificate valid: {_fmt(http_data.get('certificate_valid'))}",

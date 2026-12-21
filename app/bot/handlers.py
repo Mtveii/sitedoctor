@@ -118,12 +118,17 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
     http_data = result.get("http", {})
     seo_data = result.get("seo", {})
     findings = []
-    if http_data.get("status_code") is None:
+    status_code = http_data.get("status_code")
+    if status_code is None:
         findings.append("❌ Сайт не отвечает или недоступен.")
+    elif isinstance(status_code, int) and status_code >= 400:
+        findings.append(
+            f"⚠️ Сайт отвечает ошибкой HTTP {status_code}: страницы для анализа недоступны."
+        )
     else:
-        findings.append(f"✅ Сайт отвечает (HTTP {http_data['status_code']}).")
+        findings.append(f"✅ Сайт отвечает (HTTP {status_code}).")
     if http_data.get("https_available") is False:
-        findings.append("⚠️ HTTPS не удалось подтвердить.")
+        findings.append("⚠️ HTTPS не удалось подтвердить (TLS/соединение).")
     else:
         findings.append("✅ HTTPS доступен.")
 

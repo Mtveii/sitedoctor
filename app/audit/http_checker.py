@@ -102,12 +102,10 @@ class HTTPChecker:
             try:
                 if fetcher is not None:
                     probe = await fetcher.fetch(https_url)
-                    result["https_available"] = (
-                        probe.status_code is not None and probe.status_code < 500
-                    )
+                    result["https_available"] = probe.status_code is not None
                 else:
                     probe = await safe_fetch(https_url, timeout=self.timeout)
-                    result["https_available"] = probe.status_code < 500
+                    result["https_available"] = probe.status_code is not None
             except Exception as exc:
                 result["errors"].append(f"HTTPS check failed: {exc}")
 

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 def select_root_page(pages: list | None, prefetched: object | None = None):
     """Pick the first usable crawled page, falling back to a prefetched one."""
-    if not pages:
+    if prefetched is not None and getattr(prefetched, "usable_html", False):
         return prefetched
+    if not pages:
+        return None
     for page in pages:
         if getattr(page, "usable_html", False):
             return page
@@ -13,4 +15,4 @@ def select_root_page(pages: list | None, prefetched: object | None = None):
         status = getattr(page, "status_code", None)
         if status is not None and 200 <= status < 300 and not getattr(page, "error", None):
             return page
-    return pages[0]
+    return None
