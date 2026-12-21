@@ -735,6 +735,7 @@ async def btn_download_report(message: Message):
     await message.answer_document(doc, caption=f"📄 Отчёт для {latest['url']}")
 
 
+@router.message(F.text == "📥 PDF")
 @router.message(Command("pdf"))
 async def cmd_pdf(message: Message):
     latest = await AuditService.get_latest_for_user(message.from_user.id)
@@ -890,6 +891,7 @@ async def btn_home_menu(message: Message):
     await message.answer("🏠 Главное меню.", reply_markup=MAIN_MENU)
 
 
+@router.message(F.text == "📈 Тарифы")
 @router.message(F.text == "❓ Помощь")
 @router.message(Command("help"))
 async def cmd_help(message: Message):
@@ -915,3 +917,12 @@ async def cmd_cancel(message: Message):
         await message.answer("🛑 Текущая проверка отменяется. Возвращаюсь в меню.", reply_markup=MAIN_MENU)
     else:
         await message.answer("✅ Активных операций нет. Возвращаюсь в меню.", reply_markup=MAIN_MENU)
+
+
+@router.message(F.text)
+async def unknown_text(message: Message):
+    await message.answer(
+        "Не распознал команду. Отправь URL сайта (https://...) "
+        "или посмотри /start и /help.",
+        reply_markup=MAIN_MENU,
+    )

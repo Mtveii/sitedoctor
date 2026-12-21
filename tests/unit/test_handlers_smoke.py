@@ -45,6 +45,28 @@ async def test_basic_commands_respond():
 
 
 @pytest.mark.asyncio
+async def test_legacy_pdf_button_responds(monkeypatch):
+    async def no_latest(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(AuditService, "get_latest_for_user", no_latest)
+    message = FakeMessage()
+
+    await handlers.cmd_pdf(message)
+
+    assert "Нет сохранённого отчёта" in message.answers[0][0]
+
+
+@pytest.mark.asyncio
+async def test_unknown_text_never_silently_ignored():
+    message = FakeMessage()
+
+    await handlers.unknown_text(message)
+
+    assert "Не распознал" in message.answers[0][0]
+
+
+@pytest.mark.asyncio
 async def test_cooldown_prevents_second_audit(monkeypatch):
     handlers._last_audit.pop(FakeUser.id, None)
     monkeypatch.setattr(handlers, "AuditOrchestrator", lambda: FakeOrchestrator())
