@@ -176,11 +176,33 @@ class TextReportGenerator:
                     )
                 else:
                     lines.append(f"[CRITICAL] {v}")
+            category_counts: dict[str, int] = {}
             for item in findings:
+                if not isinstance(item, dict):
+                    continue
+                category = str(item.get("category", "other"))
+                category_counts[category] = category_counts.get(category, 0) + 1
+            if category_counts:
+                lines.append(
+                    "Categories: "
+                    + ", ".join(f"{name}={count}" for name, count in sorted(category_counts.items()))
+                )
+            for item in findings:
+                if not isinstance(item, dict):
+                    lines.append(f"[WARNING] {item}")
+                    continue
                 severity = str(item.get("severity", "warning")).upper()
-                lines.append(f"[{severity}] {item.get('title')}: {item.get('evidence')}")
+                category = str(item.get("category", "other"))
+                lines.append(
+                    f"[{severity}/{category}] {item.get('title')}: {item.get('evidence')}"
+                )
+                if item.get("note"):
+                    lines.append(f"  note: {item['note']}")
             for w in warnings:
                 lines.append(f"[WARNING] {w}")
+        repo_exposure = vuln_data.get("repository_exposure") or {}
+        if repo_exposure.get("note"):
+            lines.append(f"Repository scan: {repo_exposure['note']}")
 
         environment = data.get("environment", {}) or {}
         if environment:

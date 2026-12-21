@@ -14,6 +14,7 @@ from app.audit.browser_checker import audit_with_browser
 from app.audit.config_probe import probe_config_files
 from app.audit.crawler import Crawler, find_broken_internal_links
 from app.audit.env_fingerprint import analyze_environment
+from app.audit.exposure_scan import scan_repository_exposure
 from app.audit.fetcher import Fetcher
 from app.audit.http_checker import HTTPChecker
 from app.audit.infra_checker import check_dns, check_rdap
@@ -163,7 +164,21 @@ class AuditOrchestrator:
         vuln_result = VulnerabilityMonitor.check(
             validated_url, http_result, pages=pages
         )
+        repo_exposure = scan_repository_exposure(pages)
+        vuln_result["repository_exposure"] = repo_exposure
+        vuln_result["findings"].extend(repo_exposure["findings"])
+        for item in env_result["findings"]:
+            item.setdefault("category", "environment")
         vuln_result["findings"].extend(env_result["findings"])
+        for item in (quality_result or {}).get("optimization", {}).get("findings", []) or []:
+            vuln_result["findings"].append({
+                "category": "optimization",
+                "severity": "low",
+                "title": f"Оптимизация: {item}",
+                "evidence": "статический анализ HTML/CSS; не влияет на балл безопасности",
+                "confidence": "medium",
+                "confirmed": False,
+            })
         if config_probe_result is not None:
             for entry in config_probe_result["exposed"]:
                 severity = (
@@ -171,6 +186,7 @@ class AuditOrchestrator:
                     else "high"
                 )
                 vuln_result["findings"].append({
+                    "category": "config_exposure",
                     "severity": severity,
                     "title": f"Открытый конфиг/ендпоинт: {entry['path']}",
                     "evidence": f"type={entry['type']}; значения не выводятся",
@@ -180,6 +196,7 @@ class AuditOrchestrator:
         if asset_scan_result is not None:
             for item in asset_scan_result["findings"]:
                 vuln_result["findings"].append({
+                    "category": "asset_secret",
                     "severity": "high",
                     "title": f"Секретоподобный шаблон в ассете: {item['type']}",
                     "evidence": f"source={item['source']}; значение скрыто",

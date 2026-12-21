@@ -165,8 +165,10 @@ def _format_summary_report(validated: str, result: dict, user_id: int | None = N
         for warning in vuln.get("warnings", [])[:3]:
             vuln_text.append(f"  • {html.escape(str(warning))}")
     for item in (vuln.get("findings") or [])[:3]:
+        category = str(item.get("category", "other"))
         vuln_text.append(
-            f"  • [{str(item.get('severity', 'warning')).upper()}] {html.escape(str(item.get('title')))}"
+            f"  • [{str(item.get('severity', 'warning')).upper()}/{html.escape(category)}] "
+            f"{html.escape(str(item.get('title')))}"
         )
     if vuln.get("leaks"):
         vuln_text.append("ℹ️ Информация о заголовках сервера:")
