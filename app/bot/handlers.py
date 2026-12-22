@@ -574,9 +574,9 @@ async def cmd_report(message: Message):
 
 @router.message(F.text == "📜 История")
 @router.message(Command("history"))
-async def cmd_history(message: Message, command: CommandObject):
+async def cmd_history(message: Message, command: CommandObject | None = None):
     try:
-        page = max(1, int((command.args or "1").split()[0]))
+        page = max(1, int(((command.args if command else None) or "1").split()[0]))
     except (ValueError, IndexError):
         page = 1
     per_page = 10

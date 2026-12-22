@@ -57,6 +57,7 @@ async def main():
         BotCommand(command="pdf", description="Скачать PDF"),
         BotCommand(command="export", description="Экспорт md/json"),
         BotCommand(command="lang", description="Язык отчёта ru/en"),
+        BotCommand(command="format", description="Отчёт: detailed|short|none"),
         BotCommand(command="help", description="Помощь"),
         BotCommand(command="cancel", description="Отменить"),
     ])
