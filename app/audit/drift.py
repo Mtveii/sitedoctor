@@ -82,6 +82,8 @@ def diff_snapshots(
         changed_at = (histories or {}).get(name)
         if changed_at is None:
             continue
+        if changed_at.tzinfo is None:
+            changed_at = changed_at.replace(tzinfo=UTC)
         days = (moment - changed_at).days
         if days >= stale_days:
             stale.append({

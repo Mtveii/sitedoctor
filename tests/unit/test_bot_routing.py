@@ -1,8 +1,8 @@
 import pytest
-from aiogram import Bot, Dispatcher
+from aiogram import Bot
 from aiogram.types import Chat, Message, Update, User
+from conftest import dp
 
-from app.bot.handlers import router
 from app.bot.keyboards import AUDIT_KEYBOARD, MAIN_MENU
 
 LEGACY_BUTTONS = ("📥 PDF", "📈 Тарифы")
@@ -30,10 +30,6 @@ class FakeSession:
                 "chat": {"id": 1, "type": "private"},
             },
         }
-
-
-dp = Dispatcher()
-dp.include_router(router)
 
 
 def button_texts(keyboard):
@@ -99,7 +95,7 @@ async def test_audit_keyboard_buttons_work_with_saved_report(monkeypatch):
     )
     repeat_calls: list[str] = []
 
-    async def fake_run(message, url):
+    async def fake_run(message, url, force=False):
         repeat_calls.append(url)
 
     monkeypatch.setattr(handlers, "_run_and_send_audit", fake_run)

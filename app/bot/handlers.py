@@ -426,7 +426,9 @@ def _rate_limited(user_id: int) -> bool:
     return False
 
 
-async def _run_and_send_audit(message: Message, validated: str) -> None:
+async def _run_and_send_audit(
+    message: Message, validated: str, force: bool = False
+) -> None:
     user_id = message.from_user.id
     now = time.monotonic()
     last = _last_audit.get(user_id, 0)
@@ -444,7 +446,7 @@ async def _run_and_send_audit(message: Message, validated: str) -> None:
         )
         return
 
-    cached = _audit_cache.get(validated)
+    cached = None if force else _audit_cache.get(validated)
     if cached is not None:
         await _send_html_chunks(
             message,
@@ -733,7 +735,7 @@ async def btn_repeat_audit(message: Message):
     if not latest:
         await message.answer("Нет предыдущего аудита для повтора. Отправьте URL сайта.", reply_markup=MAIN_MENU)
         return
-    await _run_and_send_audit(message, latest["url"])
+    await _run_and_send_audit(message, latest["url"], force=True)
 
 
 @router.message(F.text == "📥 Скачать отчёт")

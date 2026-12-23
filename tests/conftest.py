@@ -1,5 +1,11 @@
 import httpx
 import pytest
+from aiogram import Dispatcher
+
+from app.bot.handlers import router
+
+dp = Dispatcher()
+dp.include_router(router)
 
 
 @pytest.fixture
