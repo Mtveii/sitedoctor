@@ -56,7 +56,11 @@ jobs:
           {
             echo "### 🧪 Tests"
             echo '```'
-            tail -n 18 pytest-output.txt
+            if [ -f pytest-output.txt ]; then
+              tail -n 18 pytest-output.txt
+            else
+              echo "Тесты не запустились (ошибка установки зависимостей)."
+            fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
