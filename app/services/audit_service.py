@@ -1,5 +1,5 @@
 """Persistence service for audits, history, and comparisons."""
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -29,7 +29,7 @@ class AuditService:
         parsed = urlparse(url)
         snapshot = dict(result)
         snapshot.setdefault("schema_version", 0)
-        now = datetime.utcnow()
+        now = datetime.now(UTC).replace(tzinfo=None)
 
         async with db_session.session_factory() as session:
             user_stmt = select(User).where(User.telegram_id == telegram_id)
